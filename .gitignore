@@ -1,0 +1,30 @@
+# Python environments and caches
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+
+# Local configuration and editor files
+.env
+.env.*
+!.env.example
+.idea/
+.vscode/
+
+# Local experiment inputs and outputs
+/Models/
+/dataset/
+/data/
+/resources/
+/thresholds/
+/output/
+/outputs/
+/runs/
+*.onnx
+*.pth
+*.pth.tar
+*.pt
+*.log
+time_record_*.csv
+bug_report.txt

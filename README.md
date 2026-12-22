@@ -1,0 +1,49 @@
+# CaphandAuth Lab · 电容屏手掌认证
+
+手掌在电容屏上滑过时，传感器可以连续记录多帧灰度图。CaphandAuth 将同一次滑动的图像跟踪、对齐并聚合，再提取特征，为每位注册用户训练单分类器。这个仓库整理了原项目的 Python 实验流程，作为后续工程改进的起点。
+
+原研究由 Xiaojing Zhu 等发表于 ACM SenSys 2025。实验设计和论文中的性能数据属于原团队。本仓库的后续工程贡献可通过各成员的 Issue、提交和合并记录追溯。[原论文](https://doi.org/10.1145/3715014.3722046)
+
+## 源码范围
+
+| 文件 | 在流程中的作用 |
+| --- | --- |
+| `pipeline.py` | 读取滑动序列，执行注册与认证实验，记录各阶段耗时 |
+| `Utils/Dataset.py` | 将内存灰度帧和磁盘图像目录封装为 PyTorch 数据集 |
+| `Utils/SuperResolution.py`、`Utils/WeakAlign/` | 检测、跟踪、对齐和多帧聚合 |
+| `Utils/FeatureExtraction.py` | 图像尺寸调整、训练与验证变换、批量特征提取 |
+| `Utils/OCC.py`、`Utils/ParameterSelection.py` | 单类 SVM、变分自编码器、交叉验证及认证阈值选择 |
+
+首次导入的九个 Python 文件取自原项目工作副本的 `CaphandAuth_pipeline`。原目录旁另有独立的超分辨率开发库 `SuperResolution` 与训练实验库 `timm`，两者各自保存有 Git 历史。这里以已整合的认证流程作为开发基线。
+
+## 采集工具、数据与第三方代码
+
+| 资源 | 使用方式 | 上游许可 |
+| --- | --- | --- |
+| [QueueRear/CapImg](https://github.com/QueueRear/CapImg) | 配套 Android 采集工具。需要采集端时到原仓库获取 | [GNU GPL v2](https://github.com/QueueRear/CapImg/blob/fc1256f28ce5216096ba48477036cef3110e6ffc/LICENSE) |
+| [QueueRear/CaphandAuth_Dataset](https://github.com/QueueRear/CaphandAuth_Dataset) | 原研究的数据集及子集定义。复现实验时记录用到的上游版本、子集及其与本地目录的对应关系 | [Apache-2.0](https://github.com/QueueRear/CaphandAuth_Dataset/blob/40a010553637186a1ffc9c6b8b7f39b62002a44f/LICENSE) |
+| [WeakAlign](https://github.com/ignacio-rocco/weakalign) | `Utils/WeakAlign/` 中的几何匹配和变换实现沿用了该项目的代码。上游另行提供预训练模型 | [MIT 版权与许可声明](third_party/WeakAlign-LICENSE.txt) |
+
+WeakAlign 对应的研究为 I. Rocco、R. Arandjelović、J. Sivic 的 *End-to-end weakly-supervised semantic alignment*。仓库中的许可副本保留了 Ignacio Rocco 的版权声明。[论文](https://arxiv.org/abs/1712.06861) · [上游许可证原文](https://github.com/ignacio-rocco/weakalign/blob/52505eaeed52dc82cf755919b119ef99fe8b1ed1/LICENSE)
+
+## 如何检查基线
+
+在仓库根目录，用 Python 3.9 或更新版本做语法检查。命令正常完成时没有输出。
+
+```sh
+python -m compileall -q pipeline.py Utils
+```
+
+完整实验还需要以下输入和环境。
+
+- **灰度序列**。注册数据按用户及滑动序列分目录存储，认证脚本从各用户的 `control` 目录选择序列。阈值筛选还会读取单独的对照样本目录。实验机上的路径分别写在 `pipeline.py` 和 `Utils/ParameterSelection.py` 中。
+- **模型**。当前入口从 `Models/` 加载 `yolov8.onnx`、NanoTrack 的主干与头部 ONNX 文件及 `weakalign_resnet101_affine_tps.pth.tar`，另从实验机的绝对路径加载 `feature_swin.pth`。这些权重均未随仓库分发，整理时也未在提供的工作目录找到所需的 Swin 权重。
+- **运行环境**。代码导入 PyTorch、torchvision、OpenCV（含 TrackerNano）、NumPy、pandas、SciPy、scikit-learn、Pillow 和 Matplotlib。原有子项目使用过不同环境，当前基线尚无经端到端验证的依赖组合。
+
+`register()` 返回分类器、阈值和三段耗时。`authentication()` 在内部按阈值计算每帧判定，目前仅返回两段平均耗时。语法检查不能验证模型或认证准确率。
+
+## 许可与参与
+
+当前为私有协作基线。认证流程的公开范围、原作者署名和顶层许可证待权利人确认。上表的许可适用于各自标明的材料。正式发布时应据确认结果补齐本节及顶层许可文件。
+
+参与改进请阅读[贡献指南](CONTRIBUTING.md)。
