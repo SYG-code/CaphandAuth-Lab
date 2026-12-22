@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>实验耗时查看器 · CaphandAuth Lab</title>
+    <link rel="stylesheet" href="style.css">
+    <script defer src="data.js"></script>
+    <script defer src="app.js"></script>
+  </head>
+  <body>
+    <main class="layout">
+      <header class="page-header">
+        <p class="eyebrow">CAPHANDAUTH LAB / 本地工具</p>
+        <h1>实验耗时查看器</h1>
+        <p>导入流水线生成的 <code>time_record_*.csv</code>，比较注册流程与逐帧认证的耗时。文件只在当前浏览器中读取。</p>
+      </header>
+
+      <section class="card import-card" aria-labelledby="import-heading">
+        <div class="section-heading">
+          <div>
+            <h2 id="import-heading">导入记录</h2>
+            <p>支持同时选择多份 CSV，也可以拖到下方区域。</p>
+          </div>
+          <button id="sample-button" class="button secondary" type="button">查看示例</button>
+        </div>
+        <label id="drop-zone" class="drop-zone" for="file-input">
+          <span class="drop-icon" aria-hidden="true">＋</span>
+          <strong>选择 CSV 文件或拖放到这里</strong>
+          <span>数据不会上传到服务器</span>
+          <input id="file-input" type="file" accept=".csv,text/csv" multiple>
+        </label>
+        <p id="error-message" class="message error" role="alert" hidden></p>
+      </section>
+
+      <section id="results" class="results" aria-labelledby="results-heading" hidden>
+        <div class="section-heading results-heading">
+          <div>
+            <h2 id="results-heading">分析结果</h2>
+            <p id="file-count" aria-live="polite"></p>
+          </div>
+          <div class="result-actions">
+            <button id="export-button" class="button secondary" type="button">导出汇总 CSV</button>
+            <button id="clear-button" class="button text-button" type="button">清空记录</button>
+          </div>
+        </div>
+
+        <div class="controls card">
+          <label for="run-select">查看记录</label>
+          <select id="run-select"></select>
+          <fieldset>
+            <legend>统计方式</legend>
+            <label><input type="radio" name="method" value="mean" checked> 均值</label>
+            <label><input type="radio" name="method" value="median"> 中位数</label>
+          </fieldset>
+        </div>
+
+        <div id="summary-cards" class="summary-grid" aria-live="polite"></div>
+
+        <div class="chart-grid">
+          <section class="card" aria-labelledby="registration-heading">
+            <div class="chart-heading">
+              <h3 id="registration-heading">注册流程</h3>
+              <span>每位用户 · 阶段耗时</span>
+            </div>
+            <div id="registration-chart" class="bar-chart"></div>
+          </section>
+          <section class="card" aria-labelledby="authentication-heading">
+            <div class="chart-heading">
+              <h3 id="authentication-heading">逐帧认证</h3>
+              <span>每帧 · 阶段耗时</span>
+            </div>
+            <div id="authentication-chart" class="bar-chart"></div>
+          </section>
+        </div>
+
+        <section class="card table-card" aria-labelledby="comparison-heading">
+          <div class="chart-heading">
+            <h3 id="comparison-heading">文件对比</h3>
+            <span>点击记录名查看阶段明细</span>
+          </div>
+          <div class="table-scroll">
+            <table>
+              <thead>
+                <tr><th scope="col">记录</th><th scope="col">样本行数</th><th scope="col">注册总耗时</th><th scope="col">逐帧认证总耗时</th></tr>
+              </thead>
+              <tbody id="comparison-body"></tbody>
+            </table>
+          </div>
+        </section>
+
+        <section class="card table-card" aria-labelledby="rows-heading">
+          <div class="chart-heading">
+            <h3 id="rows-heading">逐条记录</h3>
+            <span>原始耗时 · 秒</span>
+          </div>
+          <div class="table-scroll">
+            <table>
+              <thead>
+                <tr><th scope="col">行号</th><th scope="col">SR</th><th scope="col">FE</th><th scope="col">PS</th><th scope="col">注册合计</th><th scope="col">SR_auth</th><th scope="col">FE_auth</th><th scope="col">认证每帧合计</th></tr>
+              </thead>
+              <tbody id="row-body"></tbody>
+            </table>
+          </div>
+          <div class="pagination">
+            <span id="page-info" aria-live="polite"></span>
+            <div>
+              <button id="previous-page" class="button secondary" type="button">上一页</button>
+              <button id="next-page" class="button secondary" type="button">下一页</button>
+            </div>
+          </div>
+        </section>
+      </section>
+
+      <footer>计时字段来自 <code>pipeline.py</code>；每行对应一位用户的注册测试和认证测试，注册字段记录整次耗时，认证字段记录每帧平均耗时。</footer>
+    </main>
+  </body>
+</html>
