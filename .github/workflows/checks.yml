@@ -11,7 +11,7 @@ permissions:
 
 jobs:
   source-and-tools:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - name: 获取源码（不下载模型权重）
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
