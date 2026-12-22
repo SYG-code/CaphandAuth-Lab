@@ -4,7 +4,7 @@ from pathlib import Path
 
 import numpy as np
 
-from Utils.CapImgCSV import _decode_frame, _validate_shape, read_capimg_csv
+from Utils.CapImgCSV import _decode_frame, read_capimg_csv
 
 
 class MatrixTests(unittest.TestCase):
@@ -32,11 +32,6 @@ class MatrixTests(unittest.TestCase):
             with self.subTest(field=field), self.assertRaises(ValueError):
                 _decode_frame(field, (1, 1))
 
-    def test_invalid_shapes(self):
-        for shape in (None, 3, (), (2,), (2, 3, 1), (0, 1), (1, -1), (1.5, 1), (True, 2)):
-            with self.subTest(shape=shape), self.assertRaisesRegex(ValueError, "width, height"):
-                _validate_shape(shape)
-
 
 class CsvTests(unittest.TestCase):
     def setUp(self):
@@ -47,6 +42,15 @@ class CsvTests(unittest.TestCase):
     def read(self, text, shape=(2, 1)):
         self.path.write_text(text, encoding="utf-8")
         return read_capimg_csv(self.path, shape)
+
+    def test_invalid_shapes(self):
+        for shape in (None, 3, (), (2,), (2, 3, 1), (0, 1), (1, -1), (1.5, 1), (True, 2)):
+            with self.subTest(shape=shape), self.assertRaisesRegex(ValueError, "frames.csv.*width, height"):
+                self.read("Matrix\n[1]\n", shape)
+
+    def test_large_neighboring_values_remain_distinct(self):
+        frames = self.read("Matrix\n[9007199254740992 9007199254740993]\n")
+        np.testing.assert_array_equal(frames, [[[0, 255]]])
 
     def test_header_order_bom_and_extra_columns(self):
         frames = self.read('\ufeffTimeStamp,MATRIX,Size\n9,"[-1, 1]",2\n2,[40 30],2\n')

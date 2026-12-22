@@ -8,12 +8,6 @@ from typing import Union
 import numpy as np
 
 
-def _validate_shape(shape: tuple[int, int]) -> None:
-    if (not isinstance(shape, tuple) or len(shape) != 2
-            or any(type(n) is not int or n <= 0 for n in shape)):
-        raise ValueError("shape must be (width, height) with two positive integers")
-
-
 def _parse_matrix(field: str) -> list[int]:
     """Accept whitespace-separated sensor values and Java Arrays.toString output."""
     field = field.strip()
@@ -34,18 +28,25 @@ def _decode_frame(field: str, shape: tuple[int, int]) -> np.ndarray:
             f"expected {width * height} Matrix values for shape {shape}, got {len(values)}"
         )
 
-    # The capture API uses (width, height). NumPy indexes by (row, column).
-    matrix = np.asarray(values, dtype=np.float64).reshape(height, width)
-    low, high = matrix.min(), matrix.max()
+    # Subtract in integer space so large, adjacent readings remain distinct.
+    low, high = min(values), max(values)
     if high == low:
-        return np.zeros(matrix.shape, dtype=np.uint8)
-    return ((matrix - low) / (high - low) * 255).astype(np.uint8)
+        return np.zeros((height, width), dtype=np.uint8)
+    span = high - low
+    gray = np.fromiter(((v - low) / span for v in values), dtype=np.float64, count=len(values))
+    return (gray * 255).astype(np.uint8).reshape(height, width)
 
 
 def read_capimg_csv(path: Union[str, Path], shape: tuple[int, int]) -> list[np.ndarray]:
     """Read one frame per CSV record, in file order. shape is (width, height)."""
     path = Path(path)
-    _validate_shape(shape)
+    if (
+        not isinstance(shape, tuple)
+        or len(shape) != 2
+        or any(type(n) is not int or n <= 0 for n in shape)
+    ):
+        raise ValueError(f"{path}: shape must be (width, height) with two positive integers")
+
     frames = []
     with path.open(encoding="utf-8-sig", newline="") as stream:
         reader = csv.reader(stream, strict=True)
@@ -65,7 +66,7 @@ def read_capimg_csv(path: Union[str, Path], shape: tuple[int, int]) -> list[np.n
                     )
                 try:
                     frames.append(_decode_frame(row[column], shape))
-                except (ValueError, OverflowError) as exc:
+                except ValueError as exc:
                     raise ValueError(f"{location}: invalid Matrix: {exc}") from exc
         except csv.Error as exc:
             raise ValueError(f"{path}, line {reader.line_num}: malformed CSV: {exc}") from exc
