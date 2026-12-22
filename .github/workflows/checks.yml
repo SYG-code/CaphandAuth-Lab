@@ -1,0 +1,38 @@
+name: 基础检查
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  source-and-tools:
+    runs-on: ubuntu-latest
+    steps:
+      - name: 获取源码（不下载模型权重）
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          lfs: false
+
+      - name: 设置 Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: '3.9'
+
+      - name: 检查 Python 源码语法
+        run: python -m compileall -q pipeline.py Utils
+
+      - name: 设置 Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: '24'
+
+      - name: 检查离线耗时查看器
+        run: |
+          node --check tools/timing-explorer/app.js
+          node --test tools/timing-explorer/data.test.cjs
