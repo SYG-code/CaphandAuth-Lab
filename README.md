@@ -44,6 +44,20 @@ WeakAlign 对应的研究为 I. Rocco、R. Arandjelović、J. Sivic 的 *End-to-
 
 **当前缺口**：本仓库和已核对的原项目快照都未包含 `feature_swin.pth`。请向原团队索取与聚合图像对应的已训练模型。原项目的 `timm/src/pretrain.py` 和 `timm/cfg/pretrain.yaml` 提供训练线索，尚未验证能否复现该权重。
 
+### 数据目录
+
+使用[公开数据集](https://github.com/QueueRear/CaphandAuth_Dataset/tree/main/dataset)时无需安装 CapImg。下表以 `/mnt/CapPalmAuth/dataset/` 为根目录。尖括号表示实际目录名。
+
+| 用途 | 代码读取的相对目录 | 公开数据与准备要求 |
+| --- | --- | --- |
+| 注册 | `Authentication/train/raw/<ID>/<滑动类型>/` | 保留 Dataset-1 的编号和滑动类型目录 |
+| 认证 | `Authentication/test/raw/<ID>/control/<序列>/` | 基准测试可参考 Dataset-2a，在编号和时间戳序列间补一层 `control/` |
+| 阈值选择 | `public/agg/` | 准备聚合负样本。Dataset-0-star 的用途相符，但尚未核实其预处理与原实验一致 |
+
+[pipeline.py](pipeline.py) 只选取 `d_q_c_di`、`d_q_c_ver`、`d_q_s_su`、`d_s_c_su`、`d_s_s_di`、`d_s_s_ver` 六类注册序列。认证时从 `control/` 随机选取一个序列。序列内只放可按文件名排序的图像帧。[ParameterSelection.py](Utils/ParameterSelection.py) 单独读取负样本。
+
+**预热编号**：入口先访问编号 `61`，再遍历 `0–59`。公开的 Dataset-1 和 Dataset-2a 仅含 `0–59`。按原入口运行还需准备编号 `61` 的注册和认证序列，或另行调整预热逻辑。
+
 ## 如何检查基线
 
 在仓库根目录，用 Python 3.9 或更新版本做语法检查。命令正常完成时没有输出。
@@ -52,10 +66,7 @@ WeakAlign 对应的研究为 I. Rocco、R. Arandjelović、J. Sivic 的 *End-to-
 python -m compileall -q pipeline.py Utils
 ```
 
-完整实验还需要以下输入和环境。
-
-- **灰度序列**。注册数据按用户及滑动序列分目录存储，认证脚本从各用户的 `control` 目录选择序列。阈值筛选还会读取单独的对照样本目录。实验机上的路径分别写在 `pipeline.py` 和 `Utils/ParameterSelection.py` 中。
-- **运行环境**。代码导入 PyTorch、torchvision、OpenCV（含 TrackerNano）、NumPy、pandas、SciPy、scikit-learn、Pillow 和 Matplotlib。原有子项目使用过不同环境，当前基线尚无经端到端验证的依赖组合。
+**运行环境**。代码导入 PyTorch、torchvision、OpenCV（含 TrackerNano）、NumPy、pandas、SciPy、scikit-learn、Pillow 和 Matplotlib。原有子项目使用过不同环境，当前基线尚无经端到端验证的依赖组合。
 
 `register()` 返回分类器、阈值和三段耗时。`authentication()` 在内部按阈值计算每帧判定，目前仅返回两段平均耗时。语法检查不能验证模型或认证准确率。
 
