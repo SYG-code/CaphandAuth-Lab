@@ -1,0 +1,25 @@
+name: 功能建议
+description: 提出具体的使用需求或体验改进
+title: "feat: "
+body:
+  - type: textarea
+    id: scenario
+    attributes:
+      label: 使用场景
+      description: 谁在什么情况下需要这项功能？
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: 期望行为
+      description: 描述用户可观察到的输入、输出或交互。
+    validations:
+      required: true
+  - type: textarea
+    id: context
+    attributes:
+      label: 补充信息
+      description: 可选；说明现有做法的限制，避免贴真实生物特征数据。
+    validations:
+      required: false

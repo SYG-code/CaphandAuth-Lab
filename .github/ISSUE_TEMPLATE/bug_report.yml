@@ -1,0 +1,44 @@
+name: 缺陷报告
+description: 报告可复现的运行错误或结果异常
+title: "bug: "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        请使用合成数据或可公开的最小示例复现。不要上传真实手掌图像、原始采集数据、模型权重、访问令牌或含个人信息的日志。
+  - type: input
+    id: version
+    attributes:
+      label: 使用的提交或版本
+      description: 填写 commit SHA 或分支名，方便定位代码。
+      placeholder: 例如 main@abc1234
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: 运行环境
+      description: 操作系统、Python 或浏览器版本，以及相关依赖版本。
+      placeholder: 例如 Windows 11、Python 3.12、PyTorch 2.x
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 复现步骤
+      description: 写出可重复的命令、输入形式和操作顺序。
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: 预期结果
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: 实际结果
+      description: 可以贴经过脱敏的报错摘要；请删除真实路径、图像和密钥。
+    validations:
+      required: true
