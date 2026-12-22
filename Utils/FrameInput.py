@@ -2,10 +2,12 @@
 
 import re
 from pathlib import Path
-from typing import Union
+from typing import Optional, Union
 
 import numpy as np
 from PIL import Image
+
+from Utils.CapImgCSV import read_capimg_csv
 
 
 _IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".bmp", ".tif", ".tiff"}
@@ -41,3 +43,21 @@ def read_image_directory(directory: Union[str, Path]) -> list[np.ndarray]:
             )
         frames.append(frame)
     return frames
+
+
+def load_frames(
+    source: Union[str, Path], *, shape: Optional[tuple[int, int]] = None
+) -> list[np.ndarray]:
+    """Read a swipe directory or a CSV with explicit (width, height) dimensions."""
+    path = Path(source)
+    if path.is_dir():
+        if shape is not None:
+            raise ValueError(f"{path}: shape is only valid for CSV input")
+        return read_image_directory(path)
+    if not path.exists():
+        raise FileNotFoundError(f"{path}: input does not exist")
+    if not path.is_file() or path.suffix.lower() != ".csv":
+        raise ValueError(f"{path}: expected an image directory or .csv file")
+    if shape is None:
+        raise ValueError(f"{path}: CSV input requires shape=(width, height)")
+    return read_capimg_csv(path, shape)
