@@ -1,8 +1,10 @@
+import tempfile
 import unittest
+from pathlib import Path
 
 import numpy as np
 
-from Utils.CapImgCSV import _decode_frame, _validate_shape
+from Utils.CapImgCSV import _decode_frame, _validate_shape, read_capimg_csv
 
 
 class MatrixTests(unittest.TestCase):
@@ -34,3 +36,47 @@ class MatrixTests(unittest.TestCase):
         for shape in (None, 3, (), (2,), (2, 3, 1), (0, 1), (1, -1), (1.5, 1), (True, 2)):
             with self.subTest(shape=shape), self.assertRaisesRegex(ValueError, "width, height"):
                 _validate_shape(shape)
+
+
+class CsvTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.path = Path(temp.name) / "frames.csv"
+
+    def read(self, text, shape=(2, 1)):
+        self.path.write_text(text, encoding="utf-8")
+        return read_capimg_csv(self.path, shape)
+
+    def test_header_order_bom_and_extra_columns(self):
+        frames = self.read('\ufeffTimeStamp,MATRIX,Size\n9,"[-1, 1]",2\n2,[40 30],2\n')
+        np.testing.assert_array_equal(frames, [[[0, 255]], [[255, 0]]])
+
+    def test_blank_lines_and_quoted_line_break(self):
+        frames = self.read('Matrix\n\n"[1\n2]"\n')
+        np.testing.assert_array_equal(frames, [[[0, 255]]])
+
+    def test_missing_or_ambiguous_column(self):
+        for header in ("", "Index,Value", "Matrix,MATRIX"):
+            with self.subTest(header=header), self.assertRaisesRegex(
+                ValueError, r"frames\.csv.*one Matrix column"
+            ):
+                self.read(header + "\n")
+
+    def test_no_records(self):
+        with self.assertRaisesRegex(ValueError, "frames.csv.*no matrix records"):
+            self.read("Matrix\n\n")
+
+    def test_error_identifies_file_line_and_length(self):
+        with self.assertRaisesRegex(ValueError, r"frames\.csv, line 4: .*expected 2 .* got 3"):
+            self.read("Matrix\n[1 2]\n\n[1 2 3]\n")
+
+    def test_malformed_records(self):
+        for row in ('"[1, 2]', "[1, 2]", '"[1, x]"', '""'):
+            with self.subTest(row=row), self.assertRaisesRegex(ValueError, "frames.csv, line 2"):
+                self.read("Matrix\n" + row)
+
+    def test_bad_encoding(self):
+        self.path.write_bytes(b"Matrix\n[\xff 1]\n")
+        with self.assertRaisesRegex(ValueError, "frames.csv.*UTF-8"):
+            read_capimg_csv(self.path, (2, 1))
