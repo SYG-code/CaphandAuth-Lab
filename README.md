@@ -26,6 +26,24 @@
 
 WeakAlign 对应的研究为 I. Rocco、R. Arandjelović、J. Sivic 的 *End-to-end weakly-supervised semantic alignment*。仓库中的许可副本保留了 Ignacio Rocco 的版权声明。[论文](https://arxiv.org/abs/1712.06861) · [上游许可证原文](https://github.com/ignacio-rocco/weakalign/blob/52505eaeed52dc82cf755919b119ef99fe8b1ed1/LICENSE)
 
+## 运行前准备
+
+### 模型文件
+
+从仓库根目录启动，确保相对路径指向本地 `Models/`。权重不随本仓库分发，请将文件保留在本地。
+
+| 默认文件路径 | 用途 | 加载位置 |
+| --- | --- | --- |
+| `Models/yolov8.onnx` | 手掌检测 | [YOLOv8](Utils/SuperResolution.py) |
+| `Models/nanotrack_backbone_sim.onnx` | NanoTrack 特征提取 | [Track](Utils/SuperResolution.py) |
+| `Models/nanotrack_head_sim.onnx` | NanoTrack 跟踪预测 | [Track](Utils/SuperResolution.py) |
+| `Models/weakalign_resnet101_affine_tps.pth.tar` | 帧间对齐 | [WeakAlign](Utils/WeakAlign/WeakAlign.py) |
+| `/mnt/CapPalmAuth/feature_models/agg/feature_swin.pth` | 注册和认证时提取特征 | [register、authentication](pipeline.py) |
+
+原项目工作副本的 `CaphandAuth_pipeline/Models/` 为前四项提供了 Git LFS 记录。有权限的成员应先取回实际文件，再将四个同名文件复制到本地 `Models/`。LFS 指针文本不能用于推理。WeakAlign 初始化时还会请求 torchvision 的 ResNet101 预训练权重，离线环境需提前准备缓存。
+
+**当前缺口**：本仓库和已核对的原项目快照都未包含 `feature_swin.pth`。请向原团队索取与聚合图像对应的已训练模型。原项目的 `timm/src/pretrain.py` 和 `timm/cfg/pretrain.yaml` 提供训练线索，尚未验证能否复现该权重。
+
 ## 如何检查基线
 
 在仓库根目录，用 Python 3.9 或更新版本做语法检查。命令正常完成时没有输出。
@@ -37,7 +55,6 @@ python -m compileall -q pipeline.py Utils
 完整实验还需要以下输入和环境。
 
 - **灰度序列**。注册数据按用户及滑动序列分目录存储，认证脚本从各用户的 `control` 目录选择序列。阈值筛选还会读取单独的对照样本目录。实验机上的路径分别写在 `pipeline.py` 和 `Utils/ParameterSelection.py` 中。
-- **模型**。当前入口从 `Models/` 加载 `yolov8.onnx`、NanoTrack 的主干与头部 ONNX 文件及 `weakalign_resnet101_affine_tps.pth.tar`，另从实验机的绝对路径加载 `feature_swin.pth`。这些权重均未随仓库分发，整理时也未在提供的工作目录找到所需的 Swin 权重。
 - **运行环境**。代码导入 PyTorch、torchvision、OpenCV（含 TrackerNano）、NumPy、pandas、SciPy、scikit-learn、Pillow 和 Matplotlib。原有子项目使用过不同环境，当前基线尚无经端到端验证的依赖组合。
 
 `register()` 返回分类器、阈值和三段耗时。`authentication()` 在内部按阈值计算每帧判定，目前仅返回两段平均耗时。语法检查不能验证模型或认证准确率。
