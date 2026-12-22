@@ -9,6 +9,7 @@
 | 文件 | 在流程中的作用 |
 | --- | --- |
 | `pipeline.py` | 读取滑动序列，执行注册与认证实验，记录各阶段耗时 |
+| [Utils/FrameInput.py](Utils/FrameInput.py)、[Utils/CapImgCSV.py](Utils/CapImgCSV.py) | 读取灰度图序列和电容矩阵 CSV，返回有序二维灰度帧 |
 | `Utils/Dataset.py` | 将内存灰度帧和磁盘图像目录封装为 PyTorch 数据集 |
 | `Utils/SuperResolution.py`、`Utils/WeakAlign/` | 检测、跟踪、对齐和多帧聚合 |
 | `Utils/FeatureExtraction.py` | 图像尺寸调整、训练与验证变换、批量特征提取 |
@@ -25,6 +26,19 @@
 | [WeakAlign](https://github.com/ignacio-rocco/weakalign) | `Utils/WeakAlign/` 中的几何匹配和变换实现沿用了该项目的代码。上游另行提供预训练模型 | [MIT 版权与许可声明](third_party/WeakAlign-LICENSE.txt) |
 
 WeakAlign 对应的研究为 I. Rocco、R. Arandjelović、J. Sivic 的 *End-to-end weakly-supervised semantic alignment*。仓库中的许可副本保留了 Ignacio Rocco 的版权声明。[论文](https://arxiv.org/abs/1712.06861) · [上游许可证原文](https://github.com/ignacio-rocco/weakalign/blob/52505eaeed52dc82cf755919b119ef99fe8b1ed1/LICENSE)
+
+## 导入一次滑动的灰度帧
+
+仅导入数据需要 NumPy 和 Pillow。图像目录按文件名自然排序，CSV 按原始记录顺序读取。CSV 的 `shape` 参数按 **(宽, 高)** 传入，每帧返回 **(高, 宽)** 的二维 `uint8` 数组。
+
+```python
+from Utils.FrameInput import load_frames
+
+images = load_frames("data/swipe_01/")
+frames = load_frames("data/recording.csv", shape=(37, 49))
+```
+
+[输入格式与三帧示例](docs/data-input.md) 说明支持的后缀、`Matrix` 字段格式、归一化与错误处理。运行 `python -m unittest discover -s tests -v` 可用合成数据检查导入功能。缺少推理依赖时会跳过流水线兼容性测试。
 
 ## 运行前准备
 
@@ -54,7 +68,7 @@ WeakAlign 初始化时还会请求 torchvision 的 ResNet101 预训练权重，�
 | 认证 | `Authentication/test/raw/<ID>/control/<序列>/` | 基准测试可参考 Dataset-2a，在编号和时间戳序列间补一层 `control/` |
 | 阈值选择 | `public/agg/` | 准备聚合负样本。Dataset-0-star 的用途相符，但尚未核实其预处理与原实验一致 |
 
-[pipeline.py](pipeline.py) 只选取 `d_q_c_di`、`d_q_c_ver`、`d_q_s_su`、`d_s_c_su`、`d_s_s_di`、`d_s_s_ver` 六类注册序列。认证时从 `control/` 随机选取一个序列。序列内只放可按文件名排序的图像帧。[ParameterSelection.py](Utils/ParameterSelection.py) 单独读取负样本。
+[pipeline.py](pipeline.py) 只选取 `d_q_c_di`、`d_q_c_ver`、`d_q_s_su`、`d_s_c_su`、`d_s_s_di`、`d_s_s_ver` 六类注册序列。认证时从 `control/` 随机选取一个序列。序列内图像按文件名自然排序，同一序列的帧尺寸需一致。[ParameterSelection.py](Utils/ParameterSelection.py) 单独读取负样本。
 
 **预热编号**：入口先访问编号 `61`，再遍历 `0–59`。公开的 Dataset-1 和 Dataset-2a 仅含 `0–59`。按原入口运行还需准备编号 `61` 的注册和认证序列，或另行调整预热逻辑。
 
