@@ -29,6 +29,15 @@ def read_image_directory(directory: Union[str, Path]) -> list[np.ndarray]:
 
     frames = []
     for path in paths:
-        with Image.open(path) as image:
-            frames.append(np.array(image.convert("L")))
+        try:
+            with Image.open(path) as image:
+                frame = np.array(image.convert("L"))
+        except (OSError, ValueError, SyntaxError, Image.DecompressionBombError) as exc:
+            raise ValueError(f"{path}: failed to decode image") from exc
+
+        if frames and frame.shape != frames[0].shape:
+            raise ValueError(
+                f"{path}: expected frame shape {frames[0].shape}, got {frame.shape}"
+            )
+        frames.append(frame)
     return frames

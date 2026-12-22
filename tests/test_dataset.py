@@ -44,3 +44,25 @@ class ImageDirectoryTests(unittest.TestCase):
     def test_empty_directory(self):
         with self.assertRaisesRegex(ValueError, "滑动序列.*no supported image"):
             read_image_directory(self.root)
+
+    def test_missing_directory(self):
+        with self.assertRaises(FileNotFoundError):
+            read_image_directory(self.root / "missing")
+
+    def test_corrupt_image_identifies_file(self):
+        self.save("1.png", 1)
+        (self.root / "2.png").write_bytes(b"not a png")
+        self.save("3.png", 3)
+        with self.assertRaisesRegex(ValueError, r"2\.png.*failed to decode"):
+            read_image_directory(self.root)
+
+    def test_inconsistent_dimensions(self):
+        self.save("1.png", 1)
+        self.save("2.png", 2, size=(2, 3))
+        with self.assertRaisesRegex(ValueError, r"2\.png.*\(2, 3\).*\(3, 2\)"):
+            read_image_directory(self.root)
+
+    def test_color_input_becomes_single_channel(self):
+        Image.new("RGB", (3, 2), (91, 91, 91)).save(self.root / "color.png")
+        frame, = read_image_directory(self.root)
+        np.testing.assert_array_equal(frame, np.full((2, 3), 91, dtype=np.uint8))
