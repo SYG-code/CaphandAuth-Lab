@@ -30,7 +30,7 @@ WeakAlign 对应的研究为 I. Rocco、R. Arandjelović、J. Sivic 的 *End-to-
 
 ### 模型文件
 
-从仓库根目录启动，确保相对路径指向本地 `Models/`。权重不随本仓库分发，请将文件保留在本地。
+本仓库通过 Git LFS 提供下表前四个模型文件。安装 Git LFS 后，在仓库根目录运行 `git lfs pull` 下载权重，再运行 `git lfs fsck` 检查完整性。请从仓库根目录启动程序，以便正确读取 `Models/` 中的文件。
 
 | 默认文件路径 | 用途 | 加载位置 |
 | --- | --- | --- |
@@ -40,7 +40,7 @@ WeakAlign 对应的研究为 I. Rocco、R. Arandjelović、J. Sivic 的 *End-to-
 | `Models/weakalign_resnet101_affine_tps.pth.tar` | 帧间对齐 | [WeakAlign](Utils/WeakAlign/WeakAlign.py) |
 | `/mnt/CapPalmAuth/feature_models/agg/feature_swin.pth` | 注册和认证时提取特征 | [register、authentication](pipeline.py) |
 
-原项目工作副本的 `CaphandAuth_pipeline/Models/` 为前四项提供了 Git LFS 记录。有权限的成员应先取回实际文件，再将四个同名文件复制到本地 `Models/`。LFS 指针文本不能用于推理。WeakAlign 初始化时还会请求 torchvision 的 ResNet101 预训练权重，离线环境需提前准备缓存。
+WeakAlign 初始化时还会请求 torchvision 的 ResNet101 预训练权重，离线环境需提前准备缓存。
 
 **当前缺口**：本仓库和已核对的原项目快照都未包含 `feature_swin.pth`。请向原团队索取与聚合图像对应的已训练模型。原项目的 `timm/src/pretrain.py` 和 `timm/cfg/pretrain.yaml` 提供训练线索，尚未验证能否复现该权重。
 
