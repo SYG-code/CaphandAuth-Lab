@@ -10,6 +10,18 @@
 
 PR 请指向 `main` 并关联对应 Issue。维护者会检查代码、文档与兼容性，提出需要补充的内容；通过评审后再合并。参与者可在后续提交中继续解决同一 PR 的反馈。
 
+## 提交前自检
+
+仓库会在指向 `main` 的 PR 上自动检查 Python 源码语法和离线耗时查看器的 JavaScript 测试。可先在本地运行同样的命令：
+
+```sh
+python -m compileall -q pipeline.py Utils
+node --check tools/timing-explorer/app.js
+node --test tools/timing-explorer/data.test.cjs
+```
+
+这些检查不加载模型或真实数据，不能代替改动模块的功能测试。PR 模板中请写明额外验证的输入、命令和结果；提交缺陷时可使用 Issue 表单提供复现步骤。
+
 ## 运行环境
 
 README 列出了目前已知的依赖与缺失资源。若新增依赖或改变运行步骤，请在同一 PR 更新相应说明。模型权重、真实生物特征样本、运行日志和本机配置不要放进提交。
