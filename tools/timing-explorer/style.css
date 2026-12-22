@@ -42,6 +42,7 @@ code { font-size: .92em; }
 
 .results { margin-top: 34px; }
 .results-heading { margin-bottom: 16px; }
+.result-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 .controls { display: flex; align-items: center; flex-wrap: wrap; gap: 16px; margin-bottom: 16px; padding: 18px 24px; }
 .controls > label, legend { font-weight: 700; }
 select { max-width: 100%; min-width: 210px; padding: 8px 12px; border: 1px solid #bacbd1; border-radius: 9px; background: white; color: inherit; }
@@ -72,6 +73,9 @@ td { font-variant-numeric: tabular-nums; }
 .table-row { cursor: pointer; }
 .table-row:hover, .table-row.selected { background: #eaf7f4; }
 .table-row td:first-child { font-weight: 700; }
+.pagination, .pagination > div { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.pagination { margin-top: 16px; color: #5d7280; font-size: .84rem; }
+.button:disabled { opacity: .45; cursor: not-allowed; }
 footer { margin-top: 28px; color: #788b97; font-size: .8rem; line-height: 1.6; }
 
 @media (max-width: 700px) {

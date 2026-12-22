@@ -91,7 +91,26 @@ const TimingData = (() => {
       : seconds.toFixed(2) + " s";
   }
 
-  return { fields, parseTimingCsv, summarize, formatSeconds };
+  function exportSummaryCsv(runs, method) {
+    function cell(value) {
+      let text = String(value);
+      if (/^[=+\-@\t\r]/.test(text)) {
+        text = "'" + text;
+      }
+      return '"' + text.replace(/"/g, '""') + '"';
+    }
+
+    const headers = ["file", "statistic", "count", ...fields.map((field) => field.key), "registration_total", "authentication_total"];
+    const lines = [headers.map(cell).join(",")];
+    for (const run of runs) {
+      const summary = summarize(run.rows, method);
+      const values = [run.name, method, summary.count, ...fields.map((field) => summary[field.key]), summary.registrationTotal, summary.authenticationTotal];
+      lines.push(values.map(cell).join(","));
+    }
+    return "\uFEFF" + lines.join("\r\n") + "\r\n";
+  }
+
+  return { fields, parseTimingCsv, summarize, formatSeconds, exportSummaryCsv };
 })();
 
 if (typeof module !== "undefined" && module.exports) {

@@ -1,6 +1,6 @@
 const assert = require("node:assert/strict");
 const test = require("node:test");
-const { parseTimingCsv, summarize, formatSeconds } = require("./data.js");
+const { parseTimingCsv, summarize, formatSeconds, exportSummaryCsv } = require("./data.js");
 
 const header = "SR;FE;PS;SR_auth;FE_auth";
 
@@ -45,4 +45,12 @@ test("reports malformed input with file and line context", () => {
 test("formats registration and per-frame timings in readable units", () => {
   assert.equal(formatSeconds(0.0123), "12.30 ms");
   assert.equal(formatSeconds(2.5), "2.50 s");
+});
+
+test("exports comparable numeric summaries and neutralizes spreadsheet formulas", () => {
+  const rows = parseTimingCsv(header + "\n1;2;3;0.01;0.02");
+  const csv = exportSummaryCsv([{ name: '=HYPERLINK("bad")', rows }], "mean");
+  assert.ok(csv.startsWith("\uFEFF"));
+  assert.match(csv, /"'=HYPERLINK\(""bad""\)"/);
+  assert.match(csv, /"6","0.03"/);
 });

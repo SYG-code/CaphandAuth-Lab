@@ -1,15 +1,18 @@
 (() => {
   "use strict";
 
-  const { fields, parseTimingCsv, summarize, formatSeconds } = window.TimingData;
+  const { fields, parseTimingCsv, summarize, formatSeconds, exportSummaryCsv } = window.TimingData;
   const runs = [];
+  const pageSize = 20;
   let selectedId = null;
   let nextId = 1;
+  let rowPage = 0;
 
   const elements = {
     fileInput: document.querySelector("#file-input"),
     dropZone: document.querySelector("#drop-zone"),
     sampleButton: document.querySelector("#sample-button"),
+    exportButton: document.querySelector("#export-button"),
     clearButton: document.querySelector("#clear-button"),
     error: document.querySelector("#error-message"),
     results: document.querySelector("#results"),
@@ -19,12 +22,17 @@
     registrationChart: document.querySelector("#registration-chart"),
     authenticationChart: document.querySelector("#authentication-chart"),
     comparisonBody: document.querySelector("#comparison-body"),
+    rowBody: document.querySelector("#row-body"),
+    pageInfo: document.querySelector("#page-info"),
+    previousPage: document.querySelector("#previous-page"),
+    nextPage: document.querySelector("#next-page"),
   };
 
   function addRun(name, rows) {
     const id = String(nextId++);
     runs.push({ id, name, rows });
     selectedId = id;
+    rowPage = 0;
   }
 
   function showErrors(messages) {
@@ -109,6 +117,7 @@
       selectButton.setAttribute("aria-label", "查看 " + run.name + " 的阶段明细");
       selectButton.addEventListener("click", () => {
         selectedId = run.id;
+        rowPage = 0;
         render();
       });
       nameCell.append(selectButton);
@@ -120,6 +129,31 @@
       }
       elements.comparisonBody.append(row);
     }
+  }
+
+  function renderRows(run) {
+    elements.rowBody.replaceChildren();
+    const start = rowPage * pageSize;
+    for (const [index, record] of run.rows.slice(start, start + pageSize).entries()) {
+      const row = document.createElement("tr");
+      const values = [
+        start + index + 1,
+        record.SR, record.FE, record.PS,
+        record.SR + record.FE + record.PS,
+        record.SR_auth, record.FE_auth,
+        record.SR_auth + record.FE_auth,
+      ];
+      for (const value of values) {
+        const cell = document.createElement("td");
+        cell.textContent = String(value);
+        row.append(cell);
+      }
+      elements.rowBody.append(row);
+    }
+    const pages = Math.ceil(run.rows.length / pageSize);
+    elements.pageInfo.textContent = "第 " + (rowPage + 1) + " / " + pages + " 页 · 共 " + run.rows.length + " 条";
+    elements.previousPage.disabled = rowPage === 0;
+    elements.nextPage.disabled = rowPage >= pages - 1;
   }
 
   function render() {
@@ -147,6 +181,7 @@
     renderChart(elements.registrationChart, summary, "registration");
     renderChart(elements.authenticationChart, summary, "authentication");
     renderComparison(method);
+    renderRows(run);
   }
 
   elements.fileInput.addEventListener("change", async (event) => {
@@ -179,11 +214,33 @@
   elements.clearButton.addEventListener("click", () => {
     runs.length = 0;
     selectedId = null;
+    rowPage = 0;
     showErrors([]);
     render();
   });
+  elements.exportButton.addEventListener("click", () => {
+    const method = getMethod();
+    const csv = exportSummaryCsv(runs, method);
+    const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "timing-summary-" + method + ".csv";
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 0);
+  });
   elements.runSelect.addEventListener("change", (event) => {
     selectedId = event.target.value;
+    rowPage = 0;
+    render();
+  });
+  elements.previousPage.addEventListener("click", () => {
+    rowPage -= 1;
+    render();
+  });
+  elements.nextPage.addEventListener("click", () => {
+    rowPage += 1;
     render();
   });
   document.querySelectorAll('input[name="method"]').forEach((input) => {

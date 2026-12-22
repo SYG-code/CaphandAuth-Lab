@@ -72,6 +72,10 @@ python -m compileall -q pipeline.py Utils
 
 `register()` 返回分类器、阈值和三段耗时。`authentication()` 在内部按阈值计算每帧判定，目前仅返回两段平均耗时。耗时记录不能用来推断认证准确率。
 
+## 查看实验耗时
+
+浏览器打开[实验耗时查看器](tools/timing-explorer/index.html)，可导入 `pipeline.py` 输出的 CSV，对比多份记录的注册与逐帧认证耗时。工具离线运行，支持示例数据和汇总导出；字段说明见[工具文档](tools/timing-explorer/README.md)。
+
 ## 许可与参与
 
 当前为私有协作基线。认证流程的公开范围、原作者署名和顶层许可证待权利人确认。上表的许可适用于各自标明的材料。正式发布时应据确认结果补齐本节及顶层许可文件。

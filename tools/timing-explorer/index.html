@@ -39,7 +39,10 @@
             <h2 id="results-heading">分析结果</h2>
             <p id="file-count" aria-live="polite"></p>
           </div>
-          <button id="clear-button" class="button text-button" type="button">清空记录</button>
+          <div class="result-actions">
+            <button id="export-button" class="button secondary" type="button">导出汇总 CSV</button>
+            <button id="clear-button" class="button text-button" type="button">清空记录</button>
+          </div>
         </div>
 
         <div class="controls card">
@@ -83,6 +86,28 @@
               </thead>
               <tbody id="comparison-body"></tbody>
             </table>
+          </div>
+        </section>
+
+        <section class="card table-card" aria-labelledby="rows-heading">
+          <div class="chart-heading">
+            <h3 id="rows-heading">逐条记录</h3>
+            <span>原始耗时 · 秒</span>
+          </div>
+          <div class="table-scroll">
+            <table>
+              <thead>
+                <tr><th scope="col">行号</th><th scope="col">SR</th><th scope="col">FE</th><th scope="col">PS</th><th scope="col">注册合计</th><th scope="col">SR_auth</th><th scope="col">FE_auth</th><th scope="col">认证每帧合计</th></tr>
+              </thead>
+              <tbody id="row-body"></tbody>
+            </table>
+          </div>
+          <div class="pagination">
+            <span id="page-info" aria-live="polite"></span>
+            <div>
+              <button id="previous-page" class="button secondary" type="button">上一页</button>
+              <button id="next-page" class="button secondary" type="button">下一页</button>
+            </div>
           </div>
         </section>
       </section>
