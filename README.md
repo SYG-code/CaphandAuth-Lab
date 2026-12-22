@@ -60,15 +60,17 @@ WeakAlign 对应的研究为 I. Rocco、R. Arandjelović、J. Sivic 的 *End-to-
 
 ## 如何检查基线
 
-在仓库根目录，用 Python 3.9 或更新版本做语法检查。命令正常完成时没有输出。
+在仓库根目录使用 Python 3.9 或更新版本执行以下命令。无需先准备数据和权重。
 
 ```sh
 python -m compileall -q pipeline.py Utils
 ```
 
+退出码为 0 且没有错误输出表示语法检查通过。该命令会生成本地字节码缓存，不会导入运行依赖、读取样本或加载权重。完整推理还需验证依赖兼容性、资源可读性及注册和认证流程。
+
 **运行环境**。代码导入 PyTorch、torchvision、OpenCV（含 TrackerNano）、NumPy、pandas、SciPy、scikit-learn、Pillow 和 Matplotlib。原有子项目使用过不同环境，当前基线尚无经端到端验证的依赖组合。
 
-`register()` 返回分类器、阈值和三段耗时。`authentication()` 在内部按阈值计算每帧判定，目前仅返回两段平均耗时。语法检查不能验证模型或认证准确率。
+`register()` 返回分类器、阈值和三段耗时。`authentication()` 在内部按阈值计算每帧判定，目前仅返回两段平均耗时。耗时记录不能用来推断认证准确率。
 
 ## 许可与参与
 
