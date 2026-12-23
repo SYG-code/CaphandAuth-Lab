@@ -200,7 +200,7 @@ def load_profile(directory, user_id: str, *, extractor_id: str) -> SVMProfile:
                 raise ValueError("profile archive has unexpected contents or size")
         with np.load(target, allow_pickle=False) as archive:
             metadata = json.loads(bytes(archive["metadata"]).decode("utf-8"))
-            if metadata.get("schema_version") != 1 or metadata.get("user_id") != user_id:
+            if not isinstance(metadata, dict) or metadata.get("schema_version") != 1 or metadata.get("user_id") != user_id:
                 raise ValueError("profile schema or user ID mismatch")
             if metadata.get("extractor_id") != extractor_id:
                 raise ValueError("extractor ID mismatch; use the same feature extractor as enrollment")

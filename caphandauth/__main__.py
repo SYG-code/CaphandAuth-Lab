@@ -44,7 +44,7 @@ def _parser() -> argparse.ArgumentParser:
     enroll.add_argument("--user", required=True)
     enroll.add_argument("--extractor-id", required=True, help="identifier of the model and preprocessing used to create feature rows")
     enroll.add_argument("--features", required=True, help="numeric CSV; one extracted feature vector per row")
-    enroll.add_argument("--profiles", required=True, help="local directory for enrollment profiles")
+    enroll.add_argument("--profiles", default="profiles", help="local directory for enrollment profiles (default: ./profiles)")
     enroll.add_argument("--delimiter", choices=[",", ";"], default=",")
     enroll.add_argument("--kernel", choices=["linear", "poly", "rbf"], default="rbf")
     enroll.add_argument("--nu", type=float, default=0.1)
@@ -57,15 +57,15 @@ def _parser() -> argparse.ArgumentParser:
     verify.add_argument("--user", required=True)
     verify.add_argument("--extractor-id", required=True)
     verify.add_argument("--features", required=True)
-    verify.add_argument("--profiles", required=True)
+    verify.add_argument("--profiles", default="profiles")
     verify.add_argument("--delimiter", choices=[",", ";"], default=",")
 
     listing = commands.add_parser("list", help="list enrolled user IDs without exposing feature vectors")
-    listing.add_argument("--profiles", required=True)
+    listing.add_argument("--profiles", default="profiles")
 
     delete = commands.add_parser("delete", help="remove one user's saved profile")
     delete.add_argument("--user", required=True)
-    delete.add_argument("--profiles", required=True)
+    delete.add_argument("--profiles", default="profiles")
     return parser
 
 

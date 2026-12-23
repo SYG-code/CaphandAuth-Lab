@@ -27,6 +27,11 @@ jobs:
       - name: 检查 Python 源码语法
         run: python -m compileall -q pipeline.py Utils
 
+      - name: 检查用户档案注册与验证
+        run: |
+          python -m pip install -r requirements-profile.txt
+          python -m unittest discover -s tests -p 'test_*profile*.py' -v
+
       - name: 设置 Node.js
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:

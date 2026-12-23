@@ -28,6 +28,8 @@ class SVMProfileTests(unittest.TestCase):
                 estimator = OneClassSVM(kernel=kernel, nu=0.1, degree=2, gamma="scale").fit(TRAINING)
                 profile = profile_from_estimator("alice", "encoder-v1", estimator)
                 assert_allclose(profile.scores(PROBES), estimator.decision_function(PROBES).ravel(), atol=1e-10)
+                wrapper = type("ProjectClassifier", (), {"clf": estimator})()
+                assert_allclose(profile_from_estimator("alice", "encoder-v1", wrapper).scores(PROBES), profile.scores(PROBES))
 
     def test_fit_save_reload_verify_and_revoke(self):
         profile = fit_profile("alice", "encoder-v1", TRAINING)
@@ -60,6 +62,14 @@ class SVMProfileTests(unittest.TestCase):
             Path(directory, "alice.npz").write_bytes(b"not an archive")
             with self.assertRaisesRegex(ValueError, "invalid profile archive"):
                 load_profile(directory, "alice", extractor_id="encoder-v1")
+
+    def test_custom_threshold_is_applied_inclusively(self):
+        initial = fit_profile("alice", "encoder-v1", TRAINING)
+        boundary = float(initial.scores(PROBES[:1])[0])
+        profile = fit_profile("alice", "encoder-v1", TRAINING, threshold=boundary)
+        self.assertTrue(profile.verify(PROBES[:1])[0])
+        stricter = fit_profile("alice", "encoder-v1", TRAINING, threshold=boundary + 1)
+        self.assertFalse(stricter.verify(PROBES[:1])[0])
 
     def test_object_arrays_are_normalized_to_numeric_before_save(self):
         profile = SVMProfile(
