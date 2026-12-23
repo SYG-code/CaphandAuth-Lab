@@ -2,14 +2,11 @@ import logging
 import os
 import random
 import time
-import cv2
-import numpy as np
-import pandas as pd
 import torch
 import torch.nn as nn
 from torch.utils.data import DataLoader
 
-from Utils.Dataset import ImageDataset
+from Utils.Dataset import ImageDataset, load_frames
 from Utils.OCC import SVMOneClassClassifier, VAEOneClassClassifier
 from Utils.ParameterSelection import parameter_selection
 from Utils.SuperResolution import super_resolution
@@ -88,15 +85,14 @@ train_folders = ['d_q_c_di', 'd_q_c_ver', 'd_q_s_su',
                  'd_s_c_su', 'd_s_s_di', 'd_s_s_ver']
 
 
-def batch_read(path):
-    imgs = []
-    path_list = sorted(os.listdir(path))
-    for file in path_list:
-        imgs.append(cv2.imread(os.path.join(path, file), cv2.IMREAD_GRAYSCALE))
-    return imgs
+def batch_read(path, *, shape=None):
+    """Read an image directory or a matrix CSV with shape=(width, height)."""
+    return load_frames(path, shape=shape)
 
 
 if __name__ == '__main__':
+    import pandas as pd
+
     logging.basicConfig(filename='test.log', level=logging.INFO,
                         format='%(asctime)s - %(levelname)s - %(message)s')
 
