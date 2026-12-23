@@ -62,11 +62,13 @@ class ProfileCLITests(unittest.TestCase):
             genuine = root / "genuine.csv"
             impostor = root / "impostor.csv"
             overlapping_impostor = root / "overlapping_impostor.csv"
+            wrong_dimension = root / "wrong_dimension.csv"
             attempt = root / "attempt.csv"
             np.savetxt(enrollment, TRAINING, delimiter=",")
             np.savetxt(genuine, [[0.0, 0.0], [0.03, 0.02]], delimiter=",")
             np.savetxt(impostor, [[2.0, 2.0], [3.0, 3.0]], delimiter=",")
             np.savetxt(overlapping_impostor, [[0.0, 0.0]], delimiter=",")
+            np.savetxt(wrong_dimension, [[1.0, 2.0, 3.0]], delimiter=",")
             np.savetxt(attempt, [[0.0, 0.0]], delimiter=",")
 
             def run(*arguments):
@@ -97,6 +99,13 @@ class ProfileCLITests(unittest.TestCase):
             self.assertEqual(verified.returncode, 0, verified.stderr)
             self.assertEqual(json.loads(verified.stdout)["threshold"], report["threshold"])
             self.assertTrue(json.loads(verified.stdout)["results"][0]["accepted"])
+
+            bad_dimensions = run("calibrate", *common, "--genuine", str(genuine),
+                                 "--impostor", str(wrong_dimension), "--max-observed-far", "0")
+            self.assertEqual(bad_dimensions.returncode, 2)
+            self.assertIn("feature dimension mismatch", bad_dimensions.stderr)
+            unchanged = run("verify", *common, "--features", str(attempt))
+            self.assertEqual(json.loads(unchanged.stdout)["threshold"], report["threshold"])
 
             recalibrated = run("calibrate", *common, "--genuine", str(genuine),
                                "--impostor", str(overlapping_impostor), "--max-observed-far", "0")
