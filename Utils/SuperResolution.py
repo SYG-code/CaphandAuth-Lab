@@ -1,8 +1,33 @@
+from pathlib import Path
+
 import cv2
 import numpy as np
 import torch
 
 from Utils.WeakAlign.WeakAlign import WeakAlign
+
+
+def crop_tracking_frame(frame, success, box):
+    """Clip an xywh box to the frame, returning None for unusable results."""
+    if not success or box is None or frame is None or frame.ndim != 2 or not frame.size:
+        return None
+    try:
+        coords = np.asarray(box, dtype=float)
+    except (TypeError, ValueError):
+        return None
+    if coords.shape != (4,) or not np.isfinite(coords).all():
+        return None
+    x, y, width, height = coords
+    if width <= 0 or height <= 0:
+        return None
+    rows, cols = frame.shape
+    left = max(0, int(np.floor(x)))
+    top = max(0, int(np.floor(y)))
+    right = min(cols, int(np.ceil(x + width)))
+    bottom = min(rows, int(np.ceil(y + height)))
+    if right <= left or bottom <= top:
+        return None
+    return frame[top:bottom, left:right]
 
 
 class Yolo:
@@ -127,7 +152,7 @@ class YOLOv8(Yolo):
 
 
 class Track:
-    def __init__(self, frames: list[np.ndarray], yolo: Yolo) -> None:
+    def __init__(self, frames: list[np.ndarray], yolo: Yolo, model_dir='Models') -> None:
         """
         跟踪图片序列中的目标
 
@@ -135,8 +160,10 @@ class Track:
         """
         # 使用Nano跟踪器，加载模型参数
         params = cv2.TrackerNano_Params()
-        params.backbone = 'Models/nanotrack_backbone_sim.onnx'
-        params.neckhead = 'Models/nanotrack_head_sim.onnx'
+        if not frames:
+            raise ValueError('Frame sequence must not be empty')
+        params.backbone = str(Path(model_dir) / 'nanotrack_backbone_sim.onnx')
+        params.neckhead = str(Path(model_dir) / 'nanotrack_head_sim.onnx')
         self.tracker = cv2.TrackerNano_create(params)
 
         self.frames = frames
@@ -172,12 +199,11 @@ class Track:
 
             # 在原图上进行跟踪
             flag, box = self.tracker.update(cv2.cvtColor(frame, cv2.COLOR_GRAY2RGB))
-            box = [max(0, coordinate) for coordinate in box]
-            # end = time.time()
-            # print(end - start)
-            # 截取跟踪的图像
-            capture = frame[box[1]:box[1] + box[3], box[0]:box[0] + box[2]]
-            captures.append(capture)
+            capture = crop_tracking_frame(frame, flag, box)
+            if capture is not None:
+                captures.append(capture)
+        if not captures:
+            raise ValueError('Tracking produced no valid image crops')
         return captures
 
 
@@ -185,7 +211,8 @@ class Aggregate:
     def __init__(self,
                  frames: list[np.ndarray],
                  magnification: int,
-                 seed: int = None) -> None:
+                 seed: int = None,
+                 model_dir='Models') -> None:
         """
         将图片序列聚合为一张包含运动模糊的图片
 
@@ -194,8 +221,12 @@ class Aggregate:
         :param magnification: 图片放大倍数
         :param inter: 插值算法
         """
+        if not frames or any(frame is None or frame.ndim != 2 or not frame.size for frame in frames):
+            raise ValueError('Aggregation requires nonempty grayscale frames')
+        if magnification <= 0:
+            raise ValueError('Magnification must be positive')
         self.mag = magnification
-        self.align_model = WeakAlign()
+        self.align_model = WeakAlign(str(Path(model_dir) / 'weakalign_resnet101_affine_tps.pth.tar'))
 
         # 需要将图片上采样
         self.interp = cv2.INTER_LANCZOS4
@@ -226,6 +257,8 @@ class Aggregate:
         return self.sum
 
     def aligned_dataset(self, num: int) -> list[np.ndarray]:
+        if num <= 0:
+            raise ValueError('Alignment window must be positive')
         ret_pics = []
         total = len(self.frames)
 
@@ -252,10 +285,12 @@ class Aggregate:
         return ret_pics
 
 
-def super_resolution(frames):
-    yolo = YOLOv8()
-    tracker = Track(frames, yolo)
+def super_resolution(frames, model_dir='Models'):
+    if not frames:
+        raise ValueError('Frame sequence must not be empty')
+    yolo = YOLOv8(str(Path(model_dir) / 'yolov8.onnx'))
+    tracker = Track(frames, yolo, model_dir)
     caps = tracker.tracking()
-    res = Aggregate(caps, 8).aligned_dataset(4)
+    res = Aggregate(caps, 8, model_dir=model_dir).aligned_dataset(4)
 
     return res
