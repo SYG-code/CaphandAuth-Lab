@@ -42,5 +42,5 @@ Python 调用方可以使用 `fit_profile`、`save_profile`、`load_profile`，�
 ```sh
 python -m unittest discover -s tests -p 'test_*profile*.py' -v
 python -m unittest discover -s tests -p test_calibration.py -v
-python -m unittest discover -s tests -p test_swipe_verification.py -v
+python -m unittest discover -s tests -p test_swipe_profile.py -v
 ```
