@@ -21,6 +21,10 @@ _MAX_ARCHIVE_BYTES = 64 * 1024 * 1024
 _MAX_UNPACKED_BYTES = 128 * 1024 * 1024
 
 
+class ExtractorMismatchError(ValueError):
+    """The saved profile was produced by a different feature extractor."""
+
+
 def _validate_user_id(user_id: str) -> str:
     if not isinstance(user_id, str) or not _USER_ID.fullmatch(user_id):
         raise ValueError("user_id must be 1–64 ASCII letters, digits, dots, '_' or '-', starting with a letter or digit")
@@ -203,7 +207,7 @@ def load_profile(directory, user_id: str, *, extractor_id: str) -> SVMProfile:
             if not isinstance(metadata, dict) or metadata.get("schema_version") != 1 or metadata.get("user_id") != user_id:
                 raise ValueError("profile schema or user ID mismatch")
             if metadata.get("extractor_id") != extractor_id:
-                raise ValueError("extractor ID mismatch; use the same feature extractor as enrollment")
+                raise ExtractorMismatchError("extractor ID mismatch; use the same feature extractor as enrollment")
             return SVMProfile(
                 user_id=user_id,
                 extractor_id=metadata["extractor_id"],

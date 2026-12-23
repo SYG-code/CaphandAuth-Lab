@@ -10,7 +10,7 @@ from pathlib import Path
 
 import numpy as np
 
-from .svm_profiles import delete_profile, fit_profile, list_profiles, load_profile, save_profile
+from .svm_profiles import ExtractorMismatchError, delete_profile, fit_profile, list_profiles, load_profile, save_profile
 
 
 def _gamma(value: str) -> str | float:
@@ -38,7 +38,7 @@ def _read_features(path: str, delimiter: str) -> np.ndarray:
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="python -m caphandauth",
-        description="Enroll, verify and revoke local one-class SVM profiles from numeric feature CSV files.",
+        description="Enroll, verify, identify and revoke local one-class SVM profiles from numeric feature CSV files.",
     )
     commands = parser.add_subparsers(dest="command", required=True)
 
@@ -70,6 +70,14 @@ def _parser() -> argparse.ArgumentParser:
     swipe.add_argument("--delimiter", choices=[",", ";"], default=",")
     swipe.add_argument("--min-frames", required=True, type=int, help="minimum number of frames in one swipe")
     swipe.add_argument("--min-pass-fraction", required=True, type=float, help="minimum fraction of frames meeting the saved threshold, above 0 and at most 1")
+
+    identify = commands.add_parser("identify", help="find a unique enrolled user from one swipe")
+    identify.add_argument("--extractor-id", required=True)
+    identify.add_argument("--features", required=True, help="numeric CSV; one frame feature vector per row from one swipe")
+    identify.add_argument("--profiles", default="profiles")
+    identify.add_argument("--delimiter", choices=[",", ";"], default=",")
+    identify.add_argument("--min-frames", required=True, type=int)
+    identify.add_argument("--min-pass-fraction", required=True, type=float)
 
     calibrate = commands.add_parser("calibrate", help="set a profile threshold from held-out genuine and impostor features")
     calibrate.add_argument("--user", required=True)
@@ -141,6 +149,22 @@ def main(argv: list[str] | None = None) -> int:
             )
             result = {"user_id": profile.user_id, "threshold": profile.threshold, **asdict(decision)}
             exit_code = 0 if decision.accepted else 1
+        elif args.command == "identify":
+            from .identification import identify_swipe
+
+            features = _read_features(args.features, args.delimiter)
+            profiles = []
+            for user_id in list_profiles(args.profiles):
+                try:
+                    profiles.append(load_profile(args.profiles, user_id, extractor_id=args.extractor_id))
+                except ExtractorMismatchError:
+                    continue
+            identification = identify_swipe(
+                profiles, features, minimum_frames=args.min_frames,
+                minimum_pass_fraction=args.min_pass_fraction,
+            )
+            result = asdict(identification)
+            exit_code = 0 if identification.status == "identified" else 1
         elif args.command == "list":
             result = {"users": list_profiles(args.profiles)}
         else:
