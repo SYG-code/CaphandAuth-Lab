@@ -16,6 +16,7 @@ venv/
 /Models/
 /dataset/
 /data/
+/profiles/
 /resources/
 /thresholds/
 /output/

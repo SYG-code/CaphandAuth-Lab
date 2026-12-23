@@ -14,6 +14,7 @@
 | `Utils/SuperResolution.py`、`Utils/WeakAlign/` | 检测、跟踪、对齐和多帧聚合 |
 | `Utils/FeatureExtraction.py` | 图像尺寸调整、训练与验证变换、批量特征提取 |
 | `Utils/OCC.py`、`Utils/ParameterSelection.py` | 单类 SVM、变分自编码器、交叉验证及认证阈值选择 |
+| `caphandauth/` | 保存、加载和验证可重复使用的单类 SVM 用户档案 |
 
 首次导入的九个 Python 文件取自原项目工作副本的 `CaphandAuth_pipeline`。原目录旁另有独立的超分辨率开发库 `SuperResolution` 与训练实验库 `timm`，两者各自保存有 Git 历史。这里以已整合的认证流程作为开发基线。
 
@@ -85,6 +86,10 @@ python -m compileall -q pipeline.py Utils
 **运行环境**。代码导入 PyTorch、torchvision、OpenCV（含 TrackerNano）、NumPy、pandas、SciPy、scikit-learn、Pillow 和 Matplotlib。原有子项目使用过不同环境，当前基线尚无经端到端验证的依赖组合。
 
 `register()` 返回分类器、阈值和三段耗时。`authentication()` 在内部按阈值计算每帧判定，目前仅返回两段平均耗时。耗时记录不能用来推断认证准确率。
+
+## 本地用户档案
+
+已有兼容的特征向量时，可通过[注册档案命令](caphandauth/README.md)注册用户、保存模型、在重启后验证新特征并撤销档案。该入口处理特征向量，原始图像仍需先经过对应的检测、对齐与特征提取流程；当前缺失的 `feature_swin.pth` 不会由档案模块替代。
 
 ## 查看实验耗时
 
