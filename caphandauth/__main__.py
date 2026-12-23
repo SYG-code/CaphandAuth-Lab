@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import argparse
+from dataclasses import asdict, replace
 import json
 import sys
+from pathlib import Path
 
 import numpy as np
 
@@ -60,6 +62,15 @@ def _parser() -> argparse.ArgumentParser:
     verify.add_argument("--profiles", default="profiles")
     verify.add_argument("--delimiter", choices=[",", ";"], default=",")
 
+    calibrate = commands.add_parser("calibrate", help="set a profile threshold from held-out genuine and impostor features")
+    calibrate.add_argument("--user", required=True)
+    calibrate.add_argument("--extractor-id", required=True)
+    calibrate.add_argument("--genuine", required=True, help="held-out genuine feature CSV")
+    calibrate.add_argument("--impostor", required=True, help="impostor feature CSV")
+    calibrate.add_argument("--profiles", default="profiles")
+    calibrate.add_argument("--delimiter", choices=[",", ";"], default=",")
+    calibrate.add_argument("--max-observed-far", required=True, type=float, help="maximum accepted fraction of supplied impostor rows, between 0 and 1")
+
     listing = commands.add_parser("list", help="list enrolled user IDs without exposing feature vectors")
     listing.add_argument("--profiles", default="profiles")
 
@@ -94,6 +105,20 @@ def main(argv: list[str] | None = None) -> int:
                     for index, score in enumerate(scores, start=1)
                 ],
             }
+        elif args.command == "calibrate":
+            from .calibration import calibrate_threshold
+
+            if Path(args.genuine).resolve() == Path(args.impostor).resolve():
+                raise ValueError("genuine and impostor validation files must differ")
+            profile = load_profile(args.profiles, args.user, extractor_id=args.extractor_id)
+            genuine = _read_features(args.genuine, args.delimiter)
+            impostor = _read_features(args.impostor, args.delimiter)
+            calibration = calibrate_threshold(
+                profile.scores(genuine), profile.scores(impostor),
+                max_observed_far=args.max_observed_far,
+            )
+            save_profile(args.profiles, replace(profile, threshold=calibration.threshold), replace=True)
+            result = {"user_id": profile.user_id, **asdict(calibration)}
         elif args.command == "list":
             result = {"users": list_profiles(args.profiles)}
         else:
