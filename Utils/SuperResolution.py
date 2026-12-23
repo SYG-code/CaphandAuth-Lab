@@ -4,9 +4,6 @@ import cv2
 import numpy as np
 import torch
 
-from Utils.WeakAlign.WeakAlign import WeakAlign
-
-
 def crop_tracking_frame(frame, success, box):
     """Clip an xywh box to the frame, returning None for unusable results."""
     if not success or box is None or frame is None or frame.ndim != 2 or not frame.size:
@@ -225,6 +222,8 @@ class Aggregate:
             raise ValueError('Aggregation requires nonempty grayscale frames')
         if magnification <= 0:
             raise ValueError('Magnification must be positive')
+        from Utils.WeakAlign.WeakAlign import WeakAlign
+
         self.mag = magnification
         self.align_model = WeakAlign(str(Path(model_dir) / 'weakalign_resnet101_affine_tps.pth.tar'))
 
