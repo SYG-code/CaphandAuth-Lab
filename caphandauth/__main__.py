@@ -62,6 +62,15 @@ def _parser() -> argparse.ArgumentParser:
     verify.add_argument("--profiles", default="profiles")
     verify.add_argument("--delimiter", choices=[",", ";"], default=",")
 
+    swipe = commands.add_parser("verify-swipe", help="return one decision for all feature rows from a single swipe")
+    swipe.add_argument("--user", required=True)
+    swipe.add_argument("--extractor-id", required=True)
+    swipe.add_argument("--features", required=True, help="numeric CSV; one frame feature vector per row from one swipe")
+    swipe.add_argument("--profiles", default="profiles")
+    swipe.add_argument("--delimiter", choices=[",", ";"], default=",")
+    swipe.add_argument("--min-frames", required=True, type=int, help="minimum number of frames in one swipe")
+    swipe.add_argument("--min-pass-fraction", required=True, type=float, help="minimum fraction of frames meeting the saved threshold, above 0 and at most 1")
+
     calibrate = commands.add_parser("calibrate", help="set a profile threshold from held-out genuine and impostor features")
     calibrate.add_argument("--user", required=True)
     calibrate.add_argument("--extractor-id", required=True)
@@ -83,6 +92,7 @@ def _parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     parser = _parser()
     args = parser.parse_args(argv)
+    exit_code = 0
     try:
         if args.command == "enroll":
             features = _read_features(args.features, args.delimiter)
@@ -119,6 +129,18 @@ def main(argv: list[str] | None = None) -> int:
             )
             save_profile(args.profiles, replace(profile, threshold=calibration.threshold), replace=True)
             result = {"user_id": profile.user_id, **asdict(calibration)}
+        elif args.command == "verify-swipe":
+            from .swipe_verification import decide_swipe
+
+            profile = load_profile(args.profiles, args.user, extractor_id=args.extractor_id)
+            scores = profile.scores(_read_features(args.features, args.delimiter))
+            decision = decide_swipe(
+                scores, threshold=profile.threshold,
+                minimum_frames=args.min_frames,
+                minimum_pass_fraction=args.min_pass_fraction,
+            )
+            result = {"user_id": profile.user_id, "threshold": profile.threshold, **asdict(decision)}
+            exit_code = 0 if decision.accepted else 1
         elif args.command == "list":
             result = {"users": list_profiles(args.profiles)}
         else:
@@ -127,7 +149,7 @@ def main(argv: list[str] | None = None) -> int:
     except (ValueError, FileNotFoundError, FileExistsError, OSError) as error:
         parser.exit(2, f"error: {error}\n")
     print(json.dumps(result, ensure_ascii=False))
-    return 0
+    return exit_code
 
 
 if __name__ == "__main__":
