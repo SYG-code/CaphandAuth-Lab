@@ -36,3 +36,16 @@ Python 调用方可以使用 `fit_profile`、`save_profile`、`load_profile`，�
 ```sh
 python -m unittest discover -s tests -p 'test_*profile*.py' -v
 ```
+
+## 检查与整理一次采集
+
+`inspect-swipe` 直接读取一次 CapImg `Matrix` CSV 或一个灰度图目录，输出每帧的亮度范围、零值比例、恒定帧及与前一帧完全相同的帧号。CSV 必须显式指定矩阵的宽和高；帧号从 1 开始。这个命令只需 NumPy 和 Pillow，不加载特征模型。
+
+```sh
+python -m caphandauth inspect-swipe data/recording.csv --width 37 --height 49
+python -m caphandauth inspect-swipe data/swipe_01 --export output/swipe_01
+```
+
+加 `--export` 会在**新的**输出目录里写入无损 PNG 和 `manifest.json`，保留原始帧号。目标目录已存在时命令会拒绝覆盖。只有显式加 `--drop-constant` 才会在导出时省略恒定帧；重复帧只报告，不自动删除，因为静止采集可能产生重复图像。CSV 的恒定矩阵经现有导入器转换后会成为全零帧；重复判断也基于转换后的灰度图。
+
+这些指标仅描述采集数据本身，不能判断是否真的拍到手掌，也不能替代模型认证或证明生物识别性能。PNG 和档案仍属于可能敏感的生物特征数据，示例把导出目录放在已被 Git 忽略的 `output/` 下。

@@ -91,6 +91,8 @@ python -m compileall -q pipeline.py Utils
 
 已有兼容的特征向量时，可通过[注册档案命令](caphandauth/README.md)注册用户、保存模型、在重启后验证新特征并撤销档案。该入口处理特征向量，原始图像仍需先经过对应的检测、对齐与特征提取流程；当前缺失的 `feature_swin.pth` 不会由档案模块替代。
 
+同一命令还提供[采集数据检查与 PNG 导出](caphandauth/README.md)，可直接处理 CapImg 矩阵 CSV 或灰度图目录，标出恒定和重复帧并保留原始帧号；这一步不需要模型权重。
+
 ## 查看实验耗时
 
 浏览器打开[实验耗时查看器](tools/timing-explorer/index.html)，可导入 `pipeline.py` 输出的 CSV，对比多份记录的注册与逐帧认证耗时。工具离线运行，支持示例数据和汇总导出；字段说明见[工具文档](tools/timing-explorer/README.md)。
