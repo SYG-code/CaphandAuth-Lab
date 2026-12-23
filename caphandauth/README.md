@@ -20,11 +20,14 @@ python -m pip install -r requirements-profile.txt
 python -m caphandauth enroll --user alice --extractor-id my-encoder-v1 --features enroll.csv
 python -m caphandauth calibrate --user alice --extractor-id my-encoder-v1 --genuine genuine_val.csv --impostor impostor_val.csv --max-observed-far 0.05
 python -m caphandauth verify --user alice --extractor-id my-encoder-v1 --features attempt.csv
+python -m caphandauth verify-swipe --user alice --extractor-id my-encoder-v1 --features one_swipe.csv --min-frames 3 --min-pass-fraction 0.5
 python -m caphandauth list
 python -m caphandauth delete --user alice
 ```
 
 默认档案目录是仓库根目录下的 `profiles/`，该目录已被 Git 忽略；可以用 `--profiles` 改到别的位置。重复注册同一用户时，只有显式加 `--replace` 才会覆盖旧档案。验证命令输出 JSON，其中 `results` 对输入每一行给出 `score` 和 `accepted`，分数越高越倾向通过。退出码 0 表示命令执行成功，即使某次验证被拒绝；输入或档案错误返回 2。
+
+`verify-swipe` 把 CSV 中的所有行视为**同一次滑动采集的不同帧**，逐帧使用档案里的 SVM 阈值，再统计通过的帧数和比例。必须显式指定最低帧数 `--min-frames` 与最低通过比例 `--min-pass-fraction`（大于 0、不超过 1），两个条件都满足才通过。输出包含整次滑动的 `accepted`、`reason`、总帧数及通过帧数和比例；帧数不足时返回 `insufficient_frames`。这个命令的退出码 0 表示通过、1 表示拒绝、2 表示输入或档案错误，便于其他程序调用。不要把多次尝试混进同一个 CSV；这两个条件应基于代表性的整次滑动验证数据确定，前面的逐行阈值校准结果并不等于整次滑动的误受率。
 
 默认阈值 0 是 scikit-learn 单类 SVM 的判别边界。可以通过注册时的 `--threshold` 传入已知阈值，也可以在注册后用 `calibrate` 从**未参与注册**的本人和非本人验证向量更新阈值。`--max-observed-far` 是非本人验证行中允许通过的最大比例，范围为 0 到 1。输出包含新阈值、本人误拒比例、非本人误受比例和各自样本数；分数并列时会一起排除，以保证这批样本的误受比例不超过设定值。
 
@@ -39,4 +42,5 @@ Python 调用方可以使用 `fit_profile`、`save_profile`、`load_profile`，�
 ```sh
 python -m unittest discover -s tests -p 'test_*profile*.py' -v
 python -m unittest discover -s tests -p test_calibration.py -v
+python -m unittest discover -s tests -p test_swipe_verification.py -v
 ```
