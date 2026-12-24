@@ -83,7 +83,9 @@ class Yolo:
 
         :return: None
         """
+        self.box = [0, 0, 0, 0]
         max_confidence = self.CONFIDENCE_THRESHOLD
+        found = False
 
         pred = self.preds[0]
 
@@ -94,8 +96,9 @@ class Yolo:
 
         for r, row in enumerate(pred):
             confidence = row[4]
-            if confidence >= max_confidence:
+            if np.isfinite(confidence) and confidence >= max_confidence and np.isfinite(row[:4]).all():
                 max_confidence = confidence
+                found = True
                 x, y, w, h = row[0].item(), row[1].item(), row[2].item(), row[3].item()
                 left = int((x - 0.5 * w) * x_factor - self.offset_w)
                 top = int((y - 0.5 * h) * y_factor - self.offset_h)
@@ -103,10 +106,12 @@ class Yolo:
                 height = int(h * y_factor)
                 self.box = np.array([left, top, width, height])
 
+        if not found:
+            return
         # 检验所得边界框是否符合要求
         indexes = cv2.dnn.NMSBoxes([self.box], [max_confidence], self.SCORE_THRESHOLD, self.NMS_THRESHOLD, top_k=1)
 
-        if indexes is None:
+        if indexes is None or len(indexes) == 0:
             self.box = [0, 0, 0, 0]
 
     def detect_box(self, img: np.ndarray) -> list[int]:

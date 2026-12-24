@@ -3,7 +3,7 @@ from unittest.mock import patch
 
 import numpy as np
 
-from Utils.SuperResolution import YOLOv8
+from Utils.SuperResolution import Yolo, YOLOv8
 
 
 class DetectionTests(unittest.TestCase):
@@ -36,6 +36,19 @@ class DetectionTests(unittest.TestCase):
         with patch('Utils.SuperResolution.cv2.dnn.NMSBoxes', return_value=()):
             self.detector.wrap_detection()
         self.assertEqual(self.detector.box, [0, 0, 0, 0])
+
+
+class LegacyDetectionTests(unittest.TestCase):
+    def test_low_confidence_clears_previous_result(self):
+        detector = Yolo.__new__(Yolo)
+        detector.input = np.zeros((10, 10, 3), dtype=np.uint8)
+        detector.INPUT_WIDTH = detector.INPUT_HEIGHT = 10
+        detector.CONFIDENCE_THRESHOLD = 0.6
+        detector.offset_w = detector.offset_h = 0
+        detector.box = [1, 1, 2, 2]
+        detector.preds = np.array([[[5, 5, 2, 2, 0.2]]], dtype=np.float32)
+        detector.wrap_detection()
+        self.assertEqual(detector.box, [0, 0, 0, 0])
 
 
 if __name__ == '__main__':
