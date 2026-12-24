@@ -58,6 +58,12 @@ WeakAlign 初始化时还会请求 torchvision 的 ResNet101 预训练权重，�
 
 **预热编号**：入口先访问编号 `61`，再遍历 `0–59`。公开的 Dataset-1 和 Dataset-2a 仅含 `0–59`。按原入口运行还需准备编号 `61` 的注册和认证序列，或另行调整预热逻辑。
 
+## 跟踪与聚合
+
+调用 `super_resolution(frames, model_dir="Models")` 可指定模型目录。输入是按顺序排列的灰度帧。跟踪失败或完全越界的帧会被跳过，部分越界的框会裁剪到图像边界。如果没有有效的裁剪结果，程序会抛出 `ValueError`。
+
+使用 `python -m unittest discover -s tests -v` 可运行合成图像与模拟跟踪测试，需要 NumPy、OpenCV 和 PyTorch，不需要模型权重。
+
 ## 如何检查基线
 
 在仓库根目录使用 Python 3.9 或更新版本执行以下命令。无需先准备数据和权重。
