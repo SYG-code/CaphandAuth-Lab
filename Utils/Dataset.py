@@ -51,15 +51,23 @@ class MultiFolder(ImageFolder):
             class_to_idx: Dict[str, int],
             extensions: Optional[Tuple[str, ...]] = None,
             is_valid_file: Optional[Callable[[str], bool]] = None,
+            allow_empty: bool = False,
     ) -> List[Tuple[str, int]]:
         samples = []
         for label, paths in directory.items():
+            start = len(samples)
             paths = paths if isinstance(paths, list) else [paths]
             for path in paths:
                 for root, dirs, files in os.walk(path):
                     for filename in files:
                         file_path = os.path.join(root, filename)
+                        if extensions and not filename.lower().endswith(extensions):
+                            continue
+                        if is_valid_file and not is_valid_file(file_path):
+                            continue
                         samples.append((file_path, class_to_idx[label]))
+            if not allow_empty and len(samples) == start:
+                raise FileNotFoundError(f"No supported images for {label} in {paths}")
         return samples
     
     def find_classes(self, directory: Dict[str, Union[str, List[str]]]) -> Tuple[List[str], Dict[str, int]]:
