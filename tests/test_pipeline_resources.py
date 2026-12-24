@@ -1,5 +1,7 @@
 import os
 from pathlib import Path
+import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -47,3 +49,31 @@ class ResourceTests(unittest.TestCase):
             self.assertIn(str(getattr(self.paths, name)), report)
         self.assertIn("git lfs pull", report)
         self.assertIn("empty model", report)
+
+    def test_cli_preflight_without_site_packages_from_another_directory(self):
+        script = Path(__file__).resolve().parents[1] / "pipeline.py"
+        args = [
+            sys.executable, "-S", str(script), "--check-only", "--users", "3", "4",
+            "--model-dir", str(self.paths.model_dir), "--feature-model", str(self.paths.feature_model),
+            "--negative-root", str(self.paths.negative_root), "--train-root", str(self.paths.train_root),
+            "--test-root", str(self.paths.test_root),
+        ]
+        self.paths.train_root.mkdir()
+        self.paths.test_root.mkdir()
+        failure = subprocess.run(args, capture_output=True, text=True)
+        self.assertEqual(failure.returncode, 2)
+        for name in ("custom.pth", "negative_root", "registration swipe", "control"):
+            self.assertIn(name, failure.stderr)
+        self.assertEqual(failure.stderr.count("no authentication sequence"), 2)
+
+        for model in (self.paths.detector, self.paths.backbone, self.paths.tracker_head,
+                      self.paths.alignment, self.paths.feature_model):
+            model.write_bytes(b"stand-in")
+        self.paths.negative_root.mkdir()
+        for user in ("3", "4"):
+            (self.paths.train_root / user / "d_q_c_di").mkdir(parents=True)
+            (self.paths.test_root / user / "control" / "trial").mkdir(parents=True)
+        success = subprocess.run(args, capture_output=True, text=True)
+        self.assertEqual(success.returncode, 0, success.stderr)
+        self.assertIn("2 user", success.stdout)
+        self.assertFalse(Path("test.log").exists())
