@@ -2,11 +2,12 @@ import cv2
 import numpy as np
 import torch
 
+from Utils.Resources import DEFAULT_PATHS
 from Utils.WeakAlign.WeakAlign import WeakAlign
 
 
 class Yolo:
-    def __init__(self, model_path: str = 'Models/yolo.onnx', width: int = 800, height: int = 800,
+    def __init__(self, model_path: str = str(DEFAULT_PATHS.model_dir / 'yolo.onnx'), width: int = 800, height: int = 800,
                  ct: float = 0.6, st: float = 0.25, nmst: float = 0.4) -> None:
         """
         使用 yolo 模型进行进行目标识别
@@ -101,7 +102,7 @@ class Yolo:
 
 
 class YOLOv8(Yolo):
-    def __init__(self, model_path: str = 'Models/yolov8.onnx', width: int = 800, height: int = 800,
+    def __init__(self, model_path: str = str(DEFAULT_PATHS.detector), width: int = 800, height: int = 800,
                  ct: float = 0.6, st: float = 0.25, nmst: float = 0.4):
         super().__init__(model_path, width, height, ct, st, nmst)
 
@@ -127,7 +128,7 @@ class YOLOv8(Yolo):
 
 
 class Track:
-    def __init__(self, frames: list[np.ndarray], yolo: Yolo) -> None:
+    def __init__(self, frames: list[np.ndarray], yolo: Yolo, *, paths=DEFAULT_PATHS) -> None:
         """
         跟踪图片序列中的目标
 
@@ -135,8 +136,8 @@ class Track:
         """
         # 使用Nano跟踪器，加载模型参数
         params = cv2.TrackerNano_Params()
-        params.backbone = 'Models/nanotrack_backbone_sim.onnx'
-        params.neckhead = 'Models/nanotrack_head_sim.onnx'
+        params.backbone = str(paths.backbone)
+        params.neckhead = str(paths.tracker_head)
         self.tracker = cv2.TrackerNano_create(params)
 
         self.frames = frames
@@ -185,7 +186,7 @@ class Aggregate:
     def __init__(self,
                  frames: list[np.ndarray],
                  magnification: int,
-                 seed: int = None) -> None:
+                 seed: int = None, *, paths=DEFAULT_PATHS) -> None:
         """
         将图片序列聚合为一张包含运动模糊的图片
 
@@ -195,7 +196,7 @@ class Aggregate:
         :param inter: 插值算法
         """
         self.mag = magnification
-        self.align_model = WeakAlign()
+        self.align_model = WeakAlign(model_path=paths.alignment)
 
         # 需要将图片上采样
         self.interp = cv2.INTER_LANCZOS4
@@ -252,10 +253,10 @@ class Aggregate:
         return ret_pics
 
 
-def super_resolution(frames):
-    yolo = YOLOv8()
-    tracker = Track(frames, yolo)
+def super_resolution(frames, *, paths=DEFAULT_PATHS):
+    yolo = YOLOv8(model_path=str(paths.detector))
+    tracker = Track(frames, yolo, paths=paths)
     caps = tracker.tracking()
-    res = Aggregate(caps, 8).aligned_dataset(4)
+    res = Aggregate(caps, 8, paths=paths).aligned_dataset(4)
 
     return res
