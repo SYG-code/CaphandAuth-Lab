@@ -9,10 +9,12 @@
 | 文件 | 在流程中的作用 |
 | --- | --- |
 | `pipeline.py` | 读取滑动序列，执行注册与认证实验，记录各阶段耗时 |
+| [Utils/FrameInput.py](Utils/FrameInput.py)、[Utils/CapImgCSV.py](Utils/CapImgCSV.py) | 读取灰度图序列和电容矩阵 CSV，返回有序二维灰度帧 |
 | `Utils/Dataset.py` | 将内存灰度帧和磁盘图像目录封装为 PyTorch 数据集 |
 | `Utils/SuperResolution.py`、`Utils/WeakAlign/` | 检测、跟踪、对齐和多帧聚合 |
 | `Utils/FeatureExtraction.py` | 图像尺寸调整、训练与验证变换、批量特征提取 |
 | `Utils/OCC.py`、`Utils/ParameterSelection.py` | 单类 SVM、变分自编码器、交叉验证及认证阈值选择 |
+| `caphandauth/` | 保存、加载和验证可重复使用的单类 SVM 用户档案 |
 
 首次导入的九个 Python 文件取自原项目工作副本的 `CaphandAuth_pipeline`。原目录旁另有独立的超分辨率开发库 `SuperResolution` 与训练实验库 `timm`，两者各自保存有 Git 历史。这里以已整合的认证流程作为开发基线。
 
@@ -26,11 +28,24 @@
 
 WeakAlign 对应的研究为 I. Rocco、R. Arandjelović、J. Sivic 的 *End-to-end weakly-supervised semantic alignment*。仓库中的许可副本保留了 Ignacio Rocco 的版权声明。[论文](https://arxiv.org/abs/1712.06861) · [上游许可证原文](https://github.com/ignacio-rocco/weakalign/blob/52505eaeed52dc82cf755919b119ef99fe8b1ed1/LICENSE)
 
+## 导入一次滑动的灰度帧
+
+仅导入数据需要 NumPy 和 Pillow。图像目录按文件名自然排序，CSV 按原始记录顺序读取。CSV 的 `shape` 参数按 **(宽, 高)** 传入，每帧返回 **(高, 宽)** 的二维 `uint8` 数组。
+
+```python
+from Utils.FrameInput import load_frames
+
+images = load_frames("data/swipe_01/")
+frames = load_frames("data/recording.csv", shape=(37, 49))
+```
+
+[输入格式与三帧示例](docs/data-input.md) 说明支持的后缀、`Matrix` 字段格式、归一化与错误处理。运行 `python -m unittest discover -s tests -v` 可用合成数据检查导入功能。缺少推理依赖时会跳过流水线兼容性测试。
+
 ## 运行前准备
 
 ### 模型文件
 
-本仓库通过 Git LFS 提供下表前四个模型文件。安装 Git LFS 后，在仓库根目录运行 `git lfs pull` 下载权重，再运行 `git lfs fsck` 检查完整性。请从仓库根目录启动程序，以便正确读取 `Models/` 中的文件。
+本仓库通过 Git LFS 提供下表前四个模型文件。安装 Git LFS 后，在仓库根目录运行 `git lfs pull` 下载权重，再运行 `git lfs fsck` 检查完整性。默认路径以仓库所在位置为准，可从任意工作目录运行[资源预检与认证接口](docs/auth-results.md)。
 
 | 默认文件路径 | 用途 | 加载位置 |
 | --- | --- | --- |
@@ -38,7 +53,7 @@ WeakAlign 对应的研究为 I. Rocco、R. Arandjelović、J. Sivic 的 *End-to-
 | `Models/nanotrack_backbone_sim.onnx` | NanoTrack 特征提取 | [Track](Utils/SuperResolution.py) |
 | `Models/nanotrack_head_sim.onnx` | NanoTrack 跟踪预测 | [Track](Utils/SuperResolution.py) |
 | `Models/weakalign_resnet101_affine_tps.pth.tar` | 帧间对齐 | [WeakAlign](Utils/WeakAlign/WeakAlign.py) |
-| `/mnt/CapPalmAuth/feature_models/agg/feature_swin.pth` | 注册和认证时提取特征 | [register、authentication](pipeline.py) |
+| `Models/feature_swin.pth` 或 `--feature-model` 指定的文件 | 注册和认证时提取特征 | [register、authentication](pipeline.py) |
 
 WeakAlign 初始化时还会请求 torchvision 的 ResNet101 预训练权重，离线环境需提前准备缓存。
 
@@ -46,7 +61,7 @@ WeakAlign 初始化时还会请求 torchvision 的 ResNet101 预训练权重，�
 
 ### 数据目录
 
-使用[公开数据集](https://github.com/QueueRear/CaphandAuth_Dataset/tree/main/dataset)时无需安装 CapImg。下表以 `/mnt/CapPalmAuth/dataset/` 为根目录。尖括号表示实际目录名。
+使用[公开数据集](https://github.com/QueueRear/CaphandAuth_Dataset/tree/main/dataset)时无需安装 CapImg。下表以仓库下的 `dataset/` 为默认根目录。尖括号表示实际目录名。
 
 | 用途 | 代码读取的相对目录 | 公开数据与准备要求 |
 | --- | --- | --- |
@@ -54,13 +69,13 @@ WeakAlign 初始化时还会请求 torchvision 的 ResNet101 预训练权重，�
 | 认证 | `Authentication/test/raw/<ID>/control/<序列>/` | 基准测试可参考 Dataset-2a，在编号和时间戳序列间补一层 `control/` |
 | 阈值选择 | `public/agg/` | 准备聚合负样本。Dataset-0-star 的用途相符，但尚未核实其预处理与原实验一致 |
 
-[pipeline.py](pipeline.py) 只选取 `d_q_c_di`、`d_q_c_ver`、`d_q_s_su`、`d_s_c_su`、`d_s_s_di`、`d_s_s_ver` 六类注册序列。认证时从 `control/` 随机选取一个序列。序列内只放可按文件名排序的图像帧。[ParameterSelection.py](Utils/ParameterSelection.py) 单独读取负样本。
+[pipeline.py](pipeline.py) 只选取 `d_q_c_di`、`d_q_c_ver`、`d_q_s_su`、`d_s_c_su`、`d_s_s_di`、`d_s_s_ver` 六类注册序列。认证时从 `control/` 随机选取一个序列。序列内图像按文件名自然排序，同一序列的帧尺寸需一致。[ParameterSelection.py](Utils/ParameterSelection.py) 单独读取负样本。
 
-**预热编号**：入口先访问编号 `61`，再遍历 `0–59`。公开的 Dataset-1 和 Dataset-2a 仅含 `0–59`。按原入口运行还需准备编号 `61` 的注册和认证序列，或另行调整预热逻辑。
+默认入口先访问预热编号 `61`，再遍历 `0–59`。公开的 Dataset-1 和 Dataset-2a 仅含 `0–59`，可用 `--users 0 1` 等参数指定实际准备好的用户。
 
 ## 跟踪与聚合
 
-调用 `super_resolution(frames, model_dir="Models")` 可指定模型目录。输入是按顺序排列的灰度帧。跟踪失败或完全越界的帧会被跳过，部分越界的框会裁剪到图像边界。如果没有有效的裁剪结果，程序会抛出 `ValueError`。
+调用 `super_resolution(frames, paths=PipelinePaths(model_dir="Models"))` 可指定模型目录，`PipelinePaths` 从 `Utils.Resources` 导入。输入是按顺序排列的灰度帧。跟踪失败或完全越界的帧会被跳过，部分越界的框会裁剪到图像边界。如果没有有效的裁剪结果，程序会抛出 `ValueError`。
 
 使用 `python -m unittest discover -s tests -v` 可运行合成图像与模拟跟踪测试，需要 NumPy、OpenCV 和 PyTorch，不需要模型权重。
 
@@ -76,7 +91,11 @@ python -m compileall -q pipeline.py Utils
 
 **运行环境**。代码导入 PyTorch、torchvision、OpenCV（含 TrackerNano）、NumPy、pandas、SciPy、scikit-learn、Pillow 和 Matplotlib。原有子项目使用过不同环境，当前基线尚无经端到端验证的依赖组合。
 
-`register()` 返回分类器、阈值和三段耗时。`authentication()` 在内部按阈值计算每帧判定，目前仅返回两段平均耗时。耗时记录不能用来推断认证准确率。
+`register()` 和 `authentication()` 保留原有计时返回值。需要分类器、阈值和逐帧判定时，使用 [register_result() 和 authentication_result()](docs/auth-results.md)。两种分类器都按分数大于或等于阈值判为通过。
+
+## 本地用户档案
+
+已有兼容的特征向量时，可通过[注册档案命令](caphandauth/README.md)注册用户、保存模型、在重启后验证新特征并撤销档案。该入口处理特征向量，原始图像仍需先经过对应的检测、对齐与特征提取流程；当前缺失的 `feature_swin.pth` 不会由档案模块替代。
 
 ## 查看实验耗时
 

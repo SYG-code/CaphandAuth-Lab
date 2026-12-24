@@ -1,9 +1,11 @@
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
+from pathlib import Path
 
 import numpy as np
 
 from Utils.SuperResolution import Aggregate, Track, crop_tracking_frame, super_resolution
+from Utils.Resources import PipelinePaths
 
 
 class TrackingTests(unittest.TestCase):
@@ -44,6 +46,19 @@ class TrackingTests(unittest.TestCase):
         for box in [None, (0, 0, 0, 2), (0, 0, -1, 2), (float('nan'), 0, 1, 1), (1, 2)]:
             with self.subTest(box=box):
                 self.assertIsNone(crop_tracking_frame(frame, True, box))
+
+    @patch('Utils.SuperResolution.Aggregate')
+    @patch('Utils.SuperResolution.Track')
+    @patch('Utils.SuperResolution.YOLOv8')
+    def test_pipeline_forwards_configured_paths(self, detector, tracker, aggregate):
+        frames = [np.zeros((3, 4), dtype=np.uint8)]
+        paths = PipelinePaths(model_dir=Path('custom-models'))
+        tracker.return_value.tracking.return_value = frames
+        result = super_resolution(frames, paths=paths)
+        detector.assert_called_once_with(model_path=str(paths.detector))
+        tracker.assert_called_once_with(frames, detector.return_value, paths=paths)
+        aggregate.assert_called_once_with(frames, 8, paths=paths)
+        self.assertIs(result, aggregate.return_value.aligned_dataset.return_value)
 
 
 if __name__ == '__main__':
