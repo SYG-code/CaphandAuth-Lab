@@ -129,13 +129,18 @@ class YOLOv8(Yolo):
         super().__init__(model_path, width, height, ct, st, nmst)
 
     def wrap_detection(self):
+        self.box = [0, 0, 0, 0]
         image_width, image_height, _ = self.input.shape
         x_factor = image_width / self.INPUT_WIDTH
         y_factor = image_height / self.INPUT_HEIGHT
 
-        max_confidence = self.CONFIDENCE_THRESHOLD
         pred = self.preds[0]
-        _, _, _, (index_x, index_y) = cv2.minMaxLoc(pred[4:])
+        if pred.ndim != 2 or pred.shape[0] < 5 or pred.shape[1] == 0:
+            return
+        scores = np.where(np.isfinite(pred[4:]), pred[4:], -np.inf)
+        _, max_confidence, _, (index_x, _) = cv2.minMaxLoc(scores)
+        if max_confidence < self.CONFIDENCE_THRESHOLD or not np.isfinite(pred[:4, index_x]).all():
+            return
         x, y, w, h = pred[0][index_x], pred[1][index_x], pred[2][index_x], pred[3][index_x]
         left = int((x - 0.5 * w) * x_factor - self.offset_w)
         top = int((y - 0.5 * h) * y_factor - self.offset_h)
@@ -145,7 +150,7 @@ class YOLOv8(Yolo):
 
         indexes = cv2.dnn.NMSBoxes([self.box], [max_confidence], self.SCORE_THRESHOLD, self.NMS_THRESHOLD, top_k=1)
 
-        if indexes is None:
+        if indexes is None or len(indexes) == 0:
             self.box = [0, 0, 0, 0]
 
 
