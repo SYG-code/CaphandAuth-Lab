@@ -85,18 +85,42 @@ def register(frame_swipes, occ_name, *, paths=DEFAULT_PATHS):
     return result.classifier, result.threshold, result.timings
 
 
-def authentication(frames, clf, thresh, *, paths=DEFAULT_PATHS):
+@dataclass(frozen=True)
+class AuthenticationResult:
+    """Frame-aligned inlier scores, decisions and average seconds per input frame."""
+
+    scores: tuple[float, ...]
+    threshold: float
+    decisions: tuple[bool, ...]
+    timings: tuple[float, float]
+
+    @property
+    def accepted_count(self):
+        return sum(self.decisions)
+
+    @property
+    def acceptance_rate(self):
+        return self.accepted_count / len(self.decisions)
+
+
+def authentication_result(frames, clf, thresh, *, paths=DEFAULT_PATHS):
+    """Return all batches in order. A frame passes when score >= thresh."""
+    if len(frames) == 0:
+        raise ValueError("Authentication requires at least one frame")
     check_resources(paths, stage="authentication")
     import torch
     from torch.utils.data import DataLoader
     from Utils.Dataset import ImageDataset
     from Utils.FeatureExtraction import transform_val
+    from Utils.Scores import decide_scores, score_vector
     from Utils.SuperResolution import super_resolution
 
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    time1 = time.time()
+    time1 = time.perf_counter()
     sr_frames = super_resolution(frames, paths=paths)
-    time2 = time.time()
+    time2 = time.perf_counter()
+    if len(sr_frames) != len(frames):
+        raise ValueError("Expected one aggregated image per input frame")
 
     feature_net = _load_feature_net(paths, device)
     auth_model = torch.nn.Sequential(feature_net, clf)
@@ -105,12 +129,20 @@ def authentication(frames, clf, thresh, *, paths=DEFAULT_PATHS):
 
     dataset = ImageDataset(sr_frames, transform_val())
     dataloader = DataLoader(dataset, batch_size=64, shuffle=False)
-    for imgs in dataloader:
-        imgs = imgs.to(device)
-        confidences = auth_model(imgs)
-        result = (confidences >= thresh)
-    time3 = time.time()
-    return (time2 - time1) / len(frames), (time3 - time2) / len(frames)
+    scores = []
+    with torch.no_grad():
+        for imgs in dataloader:
+            outputs = auth_model(imgs.to(device))
+            scores.extend(score_vector(outputs, expected=len(imgs)).tolist())
+    decisions = decide_scores(scores, thresh)
+    time3 = time.perf_counter()
+    timings = ((time2 - time1) / len(frames), (time3 - time2) / len(frames))
+    return AuthenticationResult(tuple(scores), float(thresh), tuple(decisions), timings)
+
+
+def authentication(frames, clf, thresh, *, paths=DEFAULT_PATHS):
+    """Keep the original pair of per-frame timings (SR_auth, FE_auth)."""
+    return authentication_result(frames, clf, thresh, paths=paths).timings
 
 
 train_folders = ['d_q_c_di', 'd_q_c_ver', 'd_q_s_su',
