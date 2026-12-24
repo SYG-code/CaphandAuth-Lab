@@ -42,3 +42,34 @@ class PipelinePaths:
 
 
 DEFAULT_PATHS = PipelinePaths()
+
+
+def check_resources(paths=DEFAULT_PATHS, *, stage="experiment"):
+    """Report all missing inputs for the requested stage before inference."""
+    if stage not in ("authentication", "registration", "experiment"):
+        raise ValueError(f"Unknown pipeline stage: {stage}")
+    problems = []
+    for name in ("detector", "backbone", "tracker_head", "alignment", "feature_model"):
+        path = getattr(paths, name)
+        try:
+            with path.open("rb") as stream:
+                header = stream.read(64)
+        except OSError as exc:
+            problems.append(f"{name}: {path} ({exc.strerror})")
+            continue
+        if not header:
+            problems.append(f"{name}: {path} (empty model)")
+        elif header.startswith(b"version https://git-lfs.github.com/spec/"):
+            problems.append(f"{name}: {path} (Git LFS pointer, run git lfs pull)")
+
+    directories = []
+    if stage != "authentication":
+        directories.append("negative_root")
+    if stage == "experiment":
+        directories.extend(("train_root", "test_root"))
+    for name in directories:
+        path = getattr(paths, name)
+        if not path.is_dir():
+            problems.append(f"{name}: {path} (expected directory)")
+    if problems:
+        raise FileNotFoundError("Unavailable pipeline resources:\n  " + "\n  ".join(problems))
