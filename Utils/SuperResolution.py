@@ -164,11 +164,6 @@ class Track:
         # 使用Nano跟踪器，加载模型参数
         if not frames:
             raise ValueError('Frame sequence must not be empty')
-        params = cv2.TrackerNano_Params()
-        params.backbone = str(paths.backbone)
-        params.neckhead = str(paths.tracker_head)
-        self.tracker = cv2.TrackerNano_create(params)
-
         self.frames = frames
         self.HEIGHT, self.WIDTH = self.frames[0].shape
         # 需要将灰度图转换成RGB才能进行跟踪
@@ -181,12 +176,29 @@ class Track:
         # end = time.time()
 
         # 将预测的坐标转化回来
+        try:
+            box = np.asarray(box, dtype=float)
+        except (ValueError, TypeError):
+            raise ValueError('Detection produced no valid initial bounding box') from None
+        if box.shape != (4,) or not np.isfinite(box).all():
+            raise ValueError('Detection produced no valid initial bounding box')
         box = [round(coordinate / 16) for coordinate in box]
+        if crop_tracking_frame(self.frames[len(self.frames) >> 1], True, box) is None:
+            raise ValueError('Detection produced no valid initial bounding box')
+        x, y, w, h = box
+        right, bottom = min(self.WIDTH, x + w), min(self.HEIGHT, y + h)
+        x, y = max(0, x), max(0, y)
+        box = (x, y, right - x, bottom - y)
 
         # cv2.rectangle(cvt_frame, box, (255, 255, 0), 1)
         # show(cvt_frame, 'test')
 
-        self.tracker.init(cvt_frame, box)
+        params = cv2.TrackerNano_Params()
+        params.backbone = str(paths.backbone)
+        params.neckhead = str(paths.tracker_head)
+        self.tracker = cv2.TrackerNano_create(params)
+        if self.tracker.init(cvt_frame, box) is False:
+            raise ValueError('Tracker initialization failed')
 
     def tracking(self) -> list[np.ndarray]:
         """
