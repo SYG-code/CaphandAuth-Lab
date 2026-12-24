@@ -2,6 +2,8 @@ import logging
 import os
 import random
 import time
+from dataclasses import dataclass
+from typing import Any
 
 from Utils.Resources import DEFAULT_PATHS, PipelinePaths, check_resources
 
@@ -22,9 +24,23 @@ def _load_feature_net(paths, device):
     return model.eval()
 
 
-# 注册处理流程是超分——>特征提取——>参数筛选，记录用时
+@dataclass(frozen=True)
+class RegistrationResult:
+    """A fitted classifier and its matching threshold, plus stage times in seconds."""
 
-def register(frame_swipes, occ_name, *, paths=DEFAULT_PATHS):
+    classifier: Any
+    threshold: float
+    timings: tuple[float, float, float]
+    occ_name: str
+    sample_count: int
+
+def register_result(frame_swipes, occ_name, *, paths=DEFAULT_PATHS):
+    """Fit one classifier for all swipes and calibrate its inclusive cutoff."""
+    if occ_name not in grid_dict:
+        raise ValueError("occ_name must be 'svm' or 'vae'")
+    frame_swipes = list(frame_swipes)
+    if not frame_swipes or any(len(frames) == 0 for frames in frame_swipes):
+        raise ValueError("Registration requires non-empty swipes")
     check_resources(paths, stage="registration")
     import torch
     from Utils.OCC import SVMOneClassClassifier, VAEOneClassClassifier
@@ -33,17 +49,19 @@ def register(frame_swipes, occ_name, *, paths=DEFAULT_PATHS):
     from Utils.FeatureExtraction import feature_extractor
 
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    time1 = time.time()
+    time1 = time.perf_counter()
     # 超分
     sr_frames = []
     for frames in frame_swipes:
         sr_frames.extend(super_resolution(frames, paths=paths))
-    time2 = time.time()
+    time2 = time.perf_counter()
+    if len(sr_frames) < 5:
+        raise ValueError("Five-fold registration requires at least 5 aggregated frames")
 
     # 特征提取
     feature_net = _load_feature_net(paths, device)
     features = feature_extractor(sr_frames, feature_net, device=device)
-    time3 = time.time()
+    time3 = time.perf_counter()
 
     # 参数筛选
     if occ_name == 'svm':
@@ -56,9 +74,15 @@ def register(frame_swipes, occ_name, *, paths=DEFAULT_PATHS):
         grid = grid_dict['vae']
     clf, thresh = parameter_selection(features, grid, occ, n_jobs, feature_net,
                                       device=device, negative_root=paths.negative_root)
-    time4 = time.time()
+    time4 = time.perf_counter()
+    timings = (time2 - time1, time3 - time2, time4 - time3)
+    return RegistrationResult(clf, float(thresh), timings, occ_name, len(features))
 
-    return clf, thresh, (time2 - time1, time3 - time2, time4 - time3)
+
+def register(frame_swipes, occ_name, *, paths=DEFAULT_PATHS):
+    """Keep the original (classifier, threshold, (SR, FE, PS)) tuple."""
+    result = register_result(frame_swipes, occ_name, paths=paths)
+    return result.classifier, result.threshold, result.timings
 
 
 def authentication(frames, clf, thresh, *, paths=DEFAULT_PATHS):
