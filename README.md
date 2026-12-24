@@ -77,6 +77,8 @@ WeakAlign 初始化时还会请求 torchvision 的 ResNet101 预训练权重，�
 
 调用 `super_resolution(frames, paths=PipelinePaths(model_dir="Models"))` 可指定模型目录，`PipelinePaths` 从 `Utils.Resources` 导入。输入是按顺序排列的灰度帧。跟踪失败或完全越界的帧会被跳过，部分越界的框会裁剪到图像边界。如果没有有效的裁剪结果，程序会抛出 `ValueError`。
 
+检测未达到置信度阈值、初始检测框无效或跟踪器初始化明确失败时，流程不会继续跟踪，并会抛出 `ValueError`。部分越界的初始框会先裁剪到图像范围。
+
 使用 `python -m unittest discover -s tests -v` 可运行合成图像与模拟跟踪测试，需要 NumPy、OpenCV 和 PyTorch，不需要模型权重。
 
 ## 如何检查基线
