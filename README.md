@@ -28,6 +28,19 @@
 
 WeakAlign 对应的研究为 I. Rocco、R. Arandjelović、J. Sivic 的 *End-to-end weakly-supervised semantic alignment*。仓库中的许可副本保留了 Ignacio Rocco 的版权声明。[论文](https://arxiv.org/abs/1712.06861) · [上游许可证原文](https://github.com/ignacio-rocco/weakalign/blob/52505eaeed52dc82cf755919b119ef99fe8b1ed1/LICENSE)
 
+## 本地预览输入帧
+
+在仓库根目录使用带 Tkinter 的 Python 3.9 或更新版本运行：
+
+```sh
+python -m pip install numpy "Pillow>=9.1"
+python -m app
+```
+
+窗口默认显示合成的移动灰度光斑。点击“选择图像目录…”打开一次滑动的图像序列，用“上一帧”和“下一帧”浏览，查看帧序号、总帧数和原图尺寸。点击“合成示例”可切回示例。预览只读取输入帧，无需推理依赖或模型权重。目录格式见[输入说明](docs/data-input.md)。
+
+在桌面环境运行 `python -m unittest discover -s tests/app_preview -v` 检查预览功能。
+
 ## 导入一次滑动的灰度帧
 
 仅导入数据需要 NumPy 和 Pillow。图像目录按文件名自然排序，CSV 按原始记录顺序读取。CSV 的 `shape` 参数按 **(宽, 高)** 传入，每帧返回 **(高, 宽)** 的二维 `uint8` 数组。
