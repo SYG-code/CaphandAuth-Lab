@@ -1,5 +1,5 @@
+import argparse
 import logging
-import os
 import random
 import time
 from dataclasses import dataclass
@@ -33,6 +33,7 @@ class RegistrationResult:
     timings: tuple[float, float, float]
     occ_name: str
     sample_count: int
+
 
 def register_result(frame_swipes, occ_name, *, paths=DEFAULT_PATHS):
     """Fit one classifier for all swipes and calibrate its inclusive cutoff."""
@@ -156,33 +157,66 @@ def batch_read(path, *, shape=None):
     return load_frames(path, shape=shape)
 
 
-if __name__ == '__main__':
+def _experiment_inputs(paths, users):
+    """Check all selected users before running the first registration."""
+    problems = []
+    try:
+        check_resources(paths)
+    except FileNotFoundError as exc:
+        problems.append(str(exc))
+
+    inputs = []
+    for user in users:
+        train = paths.train_root / str(user)
+        control = paths.test_root / str(user) / "control"
+        swipes = [train / name for name in train_folders if (train / name).is_dir()]
+        trials = [p for p in control.iterdir() if p.is_dir()] if control.is_dir() else []
+        if paths.train_root.is_dir() and not swipes:
+            problems.append(f"{train}: no registration swipe directory")
+        if paths.test_root.is_dir() and not trials:
+            problems.append(f"{control}: no authentication sequence directory")
+        inputs.append((user, swipes, trials))
+    if problems:
+        raise FileNotFoundError("\n".join(problems))
+    return inputs
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description="Run or preflight the timing experiment")
+    parser.add_argument("--model-dir", default=DEFAULT_PATHS.model_dir)
+    parser.add_argument("--feature-model", help="defaults to feature_swin.pth in --model-dir")
+    parser.add_argument("--negative-root", default=DEFAULT_PATHS.negative_root)
+    parser.add_argument("--train-root", default=DEFAULT_PATHS.train_root)
+    parser.add_argument("--test-root", default=DEFAULT_PATHS.test_root)
+    parser.add_argument("--users", nargs="+", type=int, default=[61, *range(60)])
+    parser.add_argument("--check-only", action="store_true", help="check paths without inference")
+    args = parser.parse_args(argv)
+    paths = PipelinePaths(
+        model_dir=args.model_dir, feature_model=args.feature_model,
+        negative_root=args.negative_root, train_root=args.train_root, test_root=args.test_root,
+    )
+    try:
+        inputs = _experiment_inputs(paths, args.users)
+    except FileNotFoundError as exc:
+        parser.error(str(exc))
+    if args.check_only:
+        print(f"Resource paths checked for {len(inputs)} user(s).")
+        return
+
     import pandas as pd
 
     logging.basicConfig(filename='test.log', level=logging.INFO,
                         format='%(asctime)s - %(levelname)s - %(message)s')
-
-    img_train_root = '/mnt/CapPalmAuth/dataset/Authentication/train/raw'
-    img_test_root = '/mnt/CapPalmAuth/dataset/Authentication/test/raw'
-
     df = pd.DataFrame(columns=['SR', 'FE', 'PS', 'SR_auth', 'FE_auth'])
-    # 预热用户
-    users = [61] + [i for i in range(60)]
-    for num in users:
-        reg_frames = []
-        user_data = os.path.join(img_train_root, str(num))
-        for dir in os.listdir(user_data):
-            if dir in train_folders:
-                cur_frames = batch_read(os.path.join(user_data, dir))
-                reg_frames.append(cur_frames)
-        clf, thresh, reg_times = register(reg_frames, 'vae')
-
-        # auth_frames = []
-        user_data = os.path.join(img_test_root, str(num), 'control')
-        dir = random.choice(os.listdir(user_data))
-        auth_frames = batch_read(os.path.join(user_data, dir))
-        # auth_frames.append(cur_frames)
-        auth_time = authentication(auth_frames, clf, thresh)
+    for user, swipes, trials in inputs:
+        reg_frames = [batch_read(swipe) for swipe in swipes]
+        clf, thresh, reg_times = register(reg_frames, 'vae', paths=paths)
+        auth_frames = batch_read(random.choice(trials))
+        auth_time = authentication(auth_frames, clf, thresh, paths=paths)
         df.loc[len(df)] = reg_times + auth_time
-        logging.info(f'User {num}: {reg_times + auth_time}')
-    df.to_csv(f'time_record_VAE.csv', sep=';', index=False)
+        logging.info(f'User {user}: {reg_times + auth_time}')
+    df.to_csv('time_record_VAE.csv', sep=';', index=False)
+
+
+if __name__ == '__main__':
+    main()
