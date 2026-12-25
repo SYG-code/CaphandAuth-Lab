@@ -30,7 +30,7 @@ jobs:
       - name: 检查用户档案注册与验证
         run: |
           python -m pip install -r requirements-profile.txt
-          python -m unittest discover -s tests -p 'test_*profile*.py' -v
+          python -m unittest discover -s tests -v
 
       - name: 检查资源路径与认证阈值
         run: |

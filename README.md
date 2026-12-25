@@ -110,6 +110,8 @@ python -m compileall -q pipeline.py Utils
 
 不预先提供用户 ID 时，可用[手掌滑动查找命令](caphandauth/README.md)对已注册档案进行 1:N 检查；只有唯一档案通过才返回匹配身份。
 
+同一命令还提供[采集数据检查与 PNG 导出](caphandauth/README.md)，可直接处理 CapImg 矩阵 CSV 或灰度图目录，标出恒定和重复帧并保留原始帧号；这一步不需要模型权重。
+
 ## 查看实验耗时
 
 浏览器打开[实验耗时查看器](tools/timing-explorer/index.html)，可导入 `pipeline.py` 输出的 CSV，对比多份记录的注册与逐帧认证耗时。工具离线运行，支持示例数据和汇总导出；字段说明见[工具文档](tools/timing-explorer/README.md)。
