@@ -54,6 +54,66 @@ class ProfileCLITests(unittest.TestCase):
             self.assertEqual(deleted.returncode, 0, deleted.stderr)
             self.assertEqual(json.loads(run("list", "--profiles", str(profiles)).stdout), {"users": []})
 
+    def test_calibration_updates_the_saved_decision_threshold(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            profiles = root / "profiles"
+            enrollment = root / "enrollment.csv"
+            genuine = root / "genuine.csv"
+            impostor = root / "impostor.csv"
+            overlapping_impostor = root / "overlapping_impostor.csv"
+            wrong_dimension = root / "wrong_dimension.csv"
+            attempt = root / "attempt.csv"
+            np.savetxt(enrollment, TRAINING, delimiter=",")
+            np.savetxt(genuine, [[0.0, 0.0], [0.03, 0.02]], delimiter=",")
+            np.savetxt(impostor, [[2.0, 2.0], [3.0, 3.0]], delimiter=",")
+            np.savetxt(overlapping_impostor, [[0.0, 0.0]], delimiter=",")
+            np.savetxt(wrong_dimension, [[1.0, 2.0, 3.0]], delimiter=",")
+            np.savetxt(attempt, [[0.0, 0.0]], delimiter=",")
+
+            def run(*arguments):
+                environment = dict(os.environ, PYTHONPYCACHEPREFIX=str(root / "pycache"))
+                return subprocess.run(
+                    [sys.executable, "-m", "caphandauth", *arguments],
+                    cwd=ROOT, env=environment, text=True, capture_output=True, check=False,
+                )
+
+            enrolled = run("enroll", "--user", "alice", "--extractor-id", "encoder-v1",
+                           "--features", str(enrollment), "--profiles", str(profiles))
+            self.assertEqual(enrolled.returncode, 0, enrolled.stderr)
+
+            common = ("--user", "alice", "--extractor-id", "encoder-v1", "--profiles", str(profiles))
+            invalid = run("calibrate", *common, "--genuine", str(genuine),
+                          "--impostor", str(genuine), "--max-observed-far", "0")
+            self.assertEqual(invalid.returncode, 2)
+            self.assertIn("must differ", invalid.stderr)
+
+            calibrated = run("calibrate", *common, "--genuine", str(genuine),
+                             "--impostor", str(impostor), "--max-observed-far", "0")
+            self.assertEqual(calibrated.returncode, 0, calibrated.stderr)
+            report = json.loads(calibrated.stdout)
+            self.assertEqual(report["observed_far"], 0)
+            self.assertLess(report["threshold"], 0)
+
+            verified = run("verify", *common, "--features", str(attempt))
+            self.assertEqual(verified.returncode, 0, verified.stderr)
+            self.assertEqual(json.loads(verified.stdout)["threshold"], report["threshold"])
+            self.assertTrue(json.loads(verified.stdout)["results"][0]["accepted"])
+
+            bad_dimensions = run("calibrate", *common, "--genuine", str(genuine),
+                                 "--impostor", str(wrong_dimension), "--max-observed-far", "0")
+            self.assertEqual(bad_dimensions.returncode, 2)
+            self.assertIn("feature dimension mismatch", bad_dimensions.stderr)
+            unchanged = run("verify", *common, "--features", str(attempt))
+            self.assertEqual(json.loads(unchanged.stdout)["threshold"], report["threshold"])
+
+            recalibrated = run("calibrate", *common, "--genuine", str(genuine),
+                               "--impostor", str(overlapping_impostor), "--max-observed-far", "0")
+            self.assertEqual(recalibrated.returncode, 0, recalibrated.stderr)
+            rejected = run("verify", *common, "--features", str(attempt))
+            self.assertEqual(rejected.returncode, 0, rejected.stderr)
+            self.assertFalse(json.loads(rejected.stdout)["results"][0]["accepted"])
+
 
 if __name__ == "__main__":
     unittest.main()
