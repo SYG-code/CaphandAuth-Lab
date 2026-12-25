@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import argparse
+from dataclasses import asdict, replace
 import json
 import sys
+from pathlib import Path
 
 import numpy as np
 
-from .svm_profiles import delete_profile, fit_profile, list_profiles, load_profile, save_profile
+from .svm_profiles import ExtractorMismatchError, delete_profile, fit_profile, list_profiles, load_profile, save_profile
 
 
 def _gamma(value: str) -> str | float:
@@ -36,7 +38,7 @@ def _read_features(path: str, delimiter: str) -> np.ndarray:
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="python -m caphandauth",
-        description="Enroll, verify and revoke local one-class SVM profiles from numeric feature CSV files.",
+        description="Enroll, verify, identify and revoke local one-class SVM profiles from numeric feature CSV files.",
     )
     commands = parser.add_subparsers(dest="command", required=True)
 
@@ -60,6 +62,32 @@ def _parser() -> argparse.ArgumentParser:
     verify.add_argument("--profiles", default="profiles")
     verify.add_argument("--delimiter", choices=[",", ";"], default=",")
 
+    swipe = commands.add_parser("verify-swipe", help="return one decision for all feature rows from a single swipe")
+    swipe.add_argument("--user", required=True)
+    swipe.add_argument("--extractor-id", required=True)
+    swipe.add_argument("--features", required=True, help="numeric CSV; one frame feature vector per row from one swipe")
+    swipe.add_argument("--profiles", default="profiles")
+    swipe.add_argument("--delimiter", choices=[",", ";"], default=",")
+    swipe.add_argument("--min-frames", required=True, type=int, help="minimum number of frames in one swipe")
+    swipe.add_argument("--min-pass-fraction", required=True, type=float, help="minimum fraction of frames meeting the saved threshold, above 0 and at most 1")
+
+    identify = commands.add_parser("identify", help="find a unique enrolled user from one swipe")
+    identify.add_argument("--extractor-id", required=True)
+    identify.add_argument("--features", required=True, help="numeric CSV; one frame feature vector per row from one swipe")
+    identify.add_argument("--profiles", default="profiles")
+    identify.add_argument("--delimiter", choices=[",", ";"], default=",")
+    identify.add_argument("--min-frames", required=True, type=int)
+    identify.add_argument("--min-pass-fraction", required=True, type=float)
+
+    calibrate = commands.add_parser("calibrate", help="set a profile threshold from held-out genuine and impostor features")
+    calibrate.add_argument("--user", required=True)
+    calibrate.add_argument("--extractor-id", required=True)
+    calibrate.add_argument("--genuine", required=True, help="held-out genuine feature CSV")
+    calibrate.add_argument("--impostor", required=True, help="impostor feature CSV")
+    calibrate.add_argument("--profiles", default="profiles")
+    calibrate.add_argument("--delimiter", choices=[",", ";"], default=",")
+    calibrate.add_argument("--max-observed-far", required=True, type=float, help="maximum accepted fraction of supplied impostor rows, between 0 and 1")
+
     listing = commands.add_parser("list", help="list enrolled user IDs without exposing feature vectors")
     listing.add_argument("--profiles", default="profiles")
 
@@ -79,6 +107,7 @@ def _parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     parser = _parser()
     args = parser.parse_args(argv)
+    exit_code = 0
     try:
         if args.command == "enroll":
             features = _read_features(args.features, args.delimiter)
@@ -101,6 +130,48 @@ def main(argv: list[str] | None = None) -> int:
                     for index, score in enumerate(scores, start=1)
                 ],
             }
+        elif args.command == "calibrate":
+            from .calibration import calibrate_threshold
+
+            if Path(args.genuine).resolve() == Path(args.impostor).resolve():
+                raise ValueError("genuine and impostor validation files must differ")
+            profile = load_profile(args.profiles, args.user, extractor_id=args.extractor_id)
+            genuine = _read_features(args.genuine, args.delimiter)
+            impostor = _read_features(args.impostor, args.delimiter)
+            calibration = calibrate_threshold(
+                profile.scores(genuine), profile.scores(impostor),
+                max_observed_far=args.max_observed_far,
+            )
+            save_profile(args.profiles, replace(profile, threshold=calibration.threshold), replace=True)
+            result = {"user_id": profile.user_id, **asdict(calibration)}
+        elif args.command == "verify-swipe":
+            from .swipe_verification import decide_swipe
+
+            profile = load_profile(args.profiles, args.user, extractor_id=args.extractor_id)
+            scores = profile.scores(_read_features(args.features, args.delimiter))
+            decision = decide_swipe(
+                scores, threshold=profile.threshold,
+                minimum_frames=args.min_frames,
+                minimum_pass_fraction=args.min_pass_fraction,
+            )
+            result = {"user_id": profile.user_id, "threshold": profile.threshold, **asdict(decision)}
+            exit_code = 0 if decision.accepted else 1
+        elif args.command == "identify":
+            from .identification import identify_swipe
+
+            features = _read_features(args.features, args.delimiter)
+            profiles = []
+            for user_id in list_profiles(args.profiles):
+                try:
+                    profiles.append(load_profile(args.profiles, user_id, extractor_id=args.extractor_id))
+                except ExtractorMismatchError:
+                    continue
+            identification = identify_swipe(
+                profiles, features, minimum_frames=args.min_frames,
+                minimum_pass_fraction=args.min_pass_fraction,
+            )
+            result = asdict(identification)
+            exit_code = 0 if identification.status == "identified" else 1
         elif args.command == "list":
             result = {"users": list_profiles(args.profiles)}
         elif args.command == "delete":
@@ -124,7 +195,7 @@ def main(argv: list[str] | None = None) -> int:
     except (ValueError, FileNotFoundError, FileExistsError, OSError) as error:
         parser.exit(2, f"error: {error}\n")
     print(json.dumps(result, ensure_ascii=False))
-    return 0
+    return exit_code
 
 
 if __name__ == "__main__":

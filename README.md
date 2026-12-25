@@ -28,6 +28,19 @@
 
 WeakAlign 对应的研究为 I. Rocco、R. Arandjelović、J. Sivic 的 *End-to-end weakly-supervised semantic alignment*。仓库中的许可副本保留了 Ignacio Rocco 的版权声明。[论文](https://arxiv.org/abs/1712.06861) · [上游许可证原文](https://github.com/ignacio-rocco/weakalign/blob/52505eaeed52dc82cf755919b119ef99fe8b1ed1/LICENSE)
 
+## 本地预览输入帧
+
+在仓库根目录使用带 Tkinter 的 Python 3.9 或更新版本运行：
+
+```sh
+python -m pip install numpy "Pillow>=9.1"
+python -m app
+```
+
+窗口默认显示合成的移动灰度光斑。点击“选择图像目录…”打开一次滑动的图像序列，用“上一帧”和“下一帧”浏览，查看帧序号、总帧数和原图尺寸。点击“合成示例”可切回示例。预览只读取输入帧，无需推理依赖或模型权重。目录格式见[输入说明](docs/data-input.md)。
+
+在桌面环境运行 `python -m unittest discover -s tests/app_preview -v` 检查预览功能。
+
 ## 导入一次滑动的灰度帧
 
 仅导入数据需要 NumPy 和 Pillow。图像目录按文件名自然排序，CSV 按原始记录顺序读取。CSV 的 `shape` 参数按 **(宽, 高)** 传入，每帧返回 **(高, 宽)** 的二维 `uint8` 数组。
@@ -45,7 +58,7 @@ frames = load_frames("data/recording.csv", shape=(37, 49))
 
 ### 模型文件
 
-本仓库通过 Git LFS 提供下表前四个模型文件。安装 Git LFS 后，在仓库根目录运行 `git lfs pull` 下载权重，再运行 `git lfs fsck` 检查完整性。请从仓库根目录启动程序，以便正确读取 `Models/` 中的文件。
+本仓库通过 Git LFS 提供下表前四个模型文件。安装 Git LFS 后，在仓库根目录运行 `git lfs pull` 下载权重，再运行 `git lfs fsck` 检查完整性。默认路径以仓库所在位置为准，可从任意工作目录运行[资源预检与认证接口](docs/auth-results.md)。
 
 | 默认文件路径 | 用途 | 加载位置 |
 | --- | --- | --- |
@@ -53,7 +66,7 @@ frames = load_frames("data/recording.csv", shape=(37, 49))
 | `Models/nanotrack_backbone_sim.onnx` | NanoTrack 特征提取 | [Track](Utils/SuperResolution.py) |
 | `Models/nanotrack_head_sim.onnx` | NanoTrack 跟踪预测 | [Track](Utils/SuperResolution.py) |
 | `Models/weakalign_resnet101_affine_tps.pth.tar` | 帧间对齐 | [WeakAlign](Utils/WeakAlign/WeakAlign.py) |
-| `/mnt/CapPalmAuth/feature_models/agg/feature_swin.pth` | 注册和认证时提取特征 | [register、authentication](pipeline.py) |
+| `Models/feature_swin.pth` 或 `--feature-model` 指定的文件 | 注册和认证时提取特征 | [register、authentication](pipeline.py) |
 
 WeakAlign 初始化时还会请求 torchvision 的 ResNet101 预训练权重，离线环境需提前准备缓存。
 
@@ -61,7 +74,7 @@ WeakAlign 初始化时还会请求 torchvision 的 ResNet101 预训练权重，�
 
 ### 数据目录
 
-使用[公开数据集](https://github.com/QueueRear/CaphandAuth_Dataset/tree/main/dataset)时无需安装 CapImg。下表以 `/mnt/CapPalmAuth/dataset/` 为根目录。尖括号表示实际目录名。
+使用[公开数据集](https://github.com/QueueRear/CaphandAuth_Dataset/tree/main/dataset)时无需安装 CapImg。下表以仓库下的 `dataset/` 为默认根目录。尖括号表示实际目录名。
 
 | 用途 | 代码读取的相对目录 | 公开数据与准备要求 |
 | --- | --- | --- |
@@ -71,7 +84,7 @@ WeakAlign 初始化时还会请求 torchvision 的 ResNet101 预训练权重，�
 
 [pipeline.py](pipeline.py) 只选取 `d_q_c_di`、`d_q_c_ver`、`d_q_s_su`、`d_s_c_su`、`d_s_s_di`、`d_s_s_ver` 六类注册序列。认证时从 `control/` 随机选取一个序列。序列内图像按文件名自然排序，同一序列的帧尺寸需一致。[ParameterSelection.py](Utils/ParameterSelection.py) 单独读取负样本。
 
-**预热编号**：入口先访问编号 `61`，再遍历 `0–59`。公开的 Dataset-1 和 Dataset-2a 仅含 `0–59`。按原入口运行还需准备编号 `61` 的注册和认证序列，或另行调整预热逻辑。
+默认入口先访问预热编号 `61`，再遍历 `0–59`。公开的 Dataset-1 和 Dataset-2a 仅含 `0–59`，可用 `--users 0 1` 等参数指定实际准备好的用户。
 
 ## 如何检查基线
 
@@ -85,11 +98,17 @@ python -m compileall -q pipeline.py Utils
 
 **运行环境**。代码导入 PyTorch、torchvision、OpenCV（含 TrackerNano）、NumPy、pandas、SciPy、scikit-learn、Pillow 和 Matplotlib。原有子项目使用过不同环境，当前基线尚无经端到端验证的依赖组合。
 
-`register()` 返回分类器、阈值和三段耗时。`authentication()` 在内部按阈值计算每帧判定，目前仅返回两段平均耗时。耗时记录不能用来推断认证准确率。
+`register()` 和 `authentication()` 保留原有计时返回值。需要分类器、阈值和逐帧判定时，使用 [register_result() 和 authentication_result()](docs/auth-results.md)。两种分类器都按分数大于或等于阈值判为通过。
 
 ## 本地用户档案
 
 已有兼容的特征向量时，可通过[注册档案命令](caphandauth/README.md)注册用户、保存模型、在重启后验证新特征并撤销档案。该入口处理特征向量，原始图像仍需先经过对应的检测、对齐与特征提取流程；当前缺失的 `feature_swin.pth` 不会由档案模块替代。
+
+注册后可使用独立的本人/非本人验证向量[校准档案阈值](caphandauth/README.md)，查看所提供样本中的误受与误拒比例。观测结果不代表真实部署环境的认证准确率。
+
+一次滑动产生多帧特征时，可用[整次滑动验证命令](caphandauth/README.md)得到一个通过或拒绝结果，并通过退出码接入其他程序。
+
+不预先提供用户 ID 时，可用[手掌滑动查找命令](caphandauth/README.md)对已注册档案进行 1:N 检查；只有唯一档案通过才返回匹配身份。
 
 同一命令还提供[采集数据检查与 PNG 导出](caphandauth/README.md)，可直接处理 CapImg 矩阵 CSV 或灰度图目录，标出恒定和重复帧并保留原始帧号；这一步不需要模型权重。
 
