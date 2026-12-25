@@ -93,6 +93,10 @@ python -m compileall -q pipeline.py Utils
 
 注册后可使用独立的本人/非本人验证向量[校准档案阈值](caphandauth/README.md)，查看所提供样本中的误受与误拒比例。观测结果不代表真实部署环境的认证准确率。
 
+一次滑动产生多帧特征时，可用[整次滑动验证命令](caphandauth/README.md)得到一个通过或拒绝结果，并通过退出码接入其他程序。
+
+不预先提供用户 ID 时，可用[手掌滑动查找命令](caphandauth/README.md)对已注册档案进行 1:N 检查；只有唯一档案通过才返回匹配身份。
+
 ## 查看实验耗时
 
 浏览器打开[实验耗时查看器](tools/timing-explorer/index.html)，可导入 `pipeline.py` 输出的 CSV，对比多份记录的注册与逐帧认证耗时。工具离线运行，支持示例数据和汇总导出；字段说明见[工具文档](tools/timing-explorer/README.md)。
