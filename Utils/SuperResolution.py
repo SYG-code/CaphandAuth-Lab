@@ -3,7 +3,29 @@ import numpy as np
 import torch
 
 from Utils.Resources import DEFAULT_PATHS
-from Utils.WeakAlign.WeakAlign import WeakAlign
+
+
+def crop_tracking_frame(frame, success, box):
+    """Clip an xywh box to the frame, returning None for unusable results."""
+    if not success or box is None or frame is None or frame.ndim != 2 or not frame.size:
+        return None
+    try:
+        coords = np.asarray(box, dtype=float)
+    except (TypeError, ValueError):
+        return None
+    if coords.shape != (4,) or not np.isfinite(coords).all():
+        return None
+    x, y, width, height = coords
+    if width <= 0 or height <= 0:
+        return None
+    rows, cols = frame.shape
+    left = max(0, int(np.floor(x)))
+    top = max(0, int(np.floor(y)))
+    right = min(cols, int(np.ceil(x + width)))
+    bottom = min(rows, int(np.ceil(y + height)))
+    if right <= left or bottom <= top:
+        return None
+    return frame[top:bottom, left:right]
 
 
 class Yolo:
@@ -135,6 +157,8 @@ class Track:
         :param frames: 图片序列
         """
         # 使用Nano跟踪器，加载模型参数
+        if not frames:
+            raise ValueError('Frame sequence must not be empty')
         params = cv2.TrackerNano_Params()
         params.backbone = str(paths.backbone)
         params.neckhead = str(paths.tracker_head)
@@ -173,12 +197,11 @@ class Track:
 
             # 在原图上进行跟踪
             flag, box = self.tracker.update(cv2.cvtColor(frame, cv2.COLOR_GRAY2RGB))
-            box = [max(0, coordinate) for coordinate in box]
-            # end = time.time()
-            # print(end - start)
-            # 截取跟踪的图像
-            capture = frame[box[1]:box[1] + box[3], box[0]:box[0] + box[2]]
-            captures.append(capture)
+            capture = crop_tracking_frame(frame, flag, box)
+            if capture is not None:
+                captures.append(capture)
+        if not captures:
+            raise ValueError('Tracking produced no valid image crops')
         return captures
 
 
@@ -195,6 +218,12 @@ class Aggregate:
         :param magnification: 图片放大倍数
         :param inter: 插值算法
         """
+        if not frames or any(frame is None or frame.ndim != 2 or not frame.size for frame in frames):
+            raise ValueError('Aggregation requires nonempty grayscale frames')
+        if magnification <= 0:
+            raise ValueError('Magnification must be positive')
+        from Utils.WeakAlign.WeakAlign import WeakAlign
+
         self.mag = magnification
         self.align_model = WeakAlign(model_path=paths.alignment)
 
@@ -227,6 +256,8 @@ class Aggregate:
         return self.sum
 
     def aligned_dataset(self, num: int) -> list[np.ndarray]:
+        if num <= 0:
+            raise ValueError('Alignment window must be positive')
         ret_pics = []
         total = len(self.frames)
 
@@ -254,6 +285,8 @@ class Aggregate:
 
 
 def super_resolution(frames, *, paths=DEFAULT_PATHS):
+    if not frames:
+        raise ValueError('Frame sequence must not be empty')
     yolo = YOLOv8(model_path=str(paths.detector))
     tracker = Track(frames, yolo, paths=paths)
     caps = tracker.tracking()
