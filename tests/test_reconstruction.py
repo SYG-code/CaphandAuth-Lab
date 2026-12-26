@@ -2,6 +2,7 @@ import unittest
 from unittest.mock import Mock, patch
 
 import numpy as np
+import torch
 
 from Utils.SuperResolution import Aggregate, Track, super_resolution
 
@@ -58,3 +59,37 @@ class AggregationParameterTests(unittest.TestCase):
             with self.subTest(seed=seed):
                 aggregate = Aggregate(self.frames, 2, seed=seed)
                 self.assertEqual(aggregate.seed_frame.shape, (6, 4))
+
+
+class AggregationPixelTests(unittest.TestCase):
+    def setUp(self):
+        # The rectangular crop is centered in a 4x5 canvas, with odd padding.
+        small = np.array([[20, 40], [60, 80]], dtype=np.uint8)
+        large = np.full((4, 5), 100, dtype=np.uint8)
+        self.aggregate = Aggregate([small, large], 1, seed=0)
+        self.aggregate.align_model = Mock()
+        self.aggregate.align_model.transform.side_effect = self.identity
+
+    def identity(self, sources, target, flexible=True):
+        self.assertEqual(tuple(target.shape), (3, 4, 5))
+        batch = torch.stack(sources)
+        self.assertEqual(batch.dtype, torch.float32)
+        self.assertTrue(torch.equal(batch[:, 0], batch[:, 2]))
+        return batch.permute(0, 2, 3, 1).numpy()
+
+    def test_full_alignment_returns_the_selected_seed_region(self):
+        result = self.aggregate.img_align(flexible=False)
+        np.testing.assert_allclose(result, [[60, 70], [80, 90]])
+        self.assertEqual(result.dtype, np.float32)
+        sources, target, flexible = self.aggregate.align_model.transform.call_args.args
+        self.assertIs(target, sources[0])
+        self.assertFalse(flexible)
+
+    def test_partial_window_uses_only_remaining_frames(self):
+        results = self.aggregate.aligned_dataset(4)
+        self.assertEqual(len(results), 2)
+        expected = np.full((4, 5), 50, dtype=np.uint8)
+        expected[1:3, 1:3] = [[60, 70], [80, 90]]
+        np.testing.assert_array_equal(results[0], expected)
+        np.testing.assert_array_equal(results[1], np.full((4, 5), 100))
+        self.assertEqual(results[0].dtype, np.uint8)

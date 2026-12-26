@@ -270,6 +270,20 @@ class Aggregate:
 
         return WeakAlign(model_path=self._alignment_path)
 
+    def _alignment_tensors(self):
+        """Center the crops on a common canvas and convert to normalized CHW tensors."""
+        height = max(frame.shape[0] for frame in self.frames)
+        width = max(frame.shape[1] for frame in self.frames)
+        tensors = []
+        for frame in self.frames:
+            h, w = frame.shape
+            top, left = (height - h) // 2, (width - w) // 2
+            canvas = np.zeros((height, width), dtype=np.uint8)
+            canvas[top:top + h, left:left + w] = frame
+            gray = torch.from_numpy(canvas).float().div_(255)
+            tensors.append(gray.expand(3, -1, -1))
+        return tensors
+
     def img_align(self, flexible: bool = True, iterations: int = 100, termination_eps: float = 1e-6) -> np.ndarray:
         """
         图像插值后对齐，并合并为一张图像
@@ -280,38 +294,24 @@ class Aggregate:
         :return: 序列合成后的图像
         """
 
-        frame_aligned = self.align_model.transform(self.frames,
-                                                   self.seed_frame, flexible)[:, :, :, 0]
-        frame_aligned *= 255
-        self.sum = np.sum(frame_aligned, axis=0)
-
-        self.sum /= len(self.frames)
+        tensors = self._alignment_tensors()
+        target = tensors[self.seed]
+        aligned = self.align_model.transform(tensors, target, flexible)
+        # Only the seed region belongs to the requested output, excluding padding.
+        top = (target.shape[1] - self.height) // 2
+        left = (target.shape[2] - self.width) // 2
+        region = aligned[:, top:top + self.height, left:left + self.width, 0]
+        self.sum = np.mean(region * 255, axis=0, dtype=np.float32)
         return self.sum
 
     def aligned_dataset(self, num: int) -> list[np.ndarray]:
         num = _positive_int(num, 'Alignment window')
         ret_pics = []
-        total = len(self.frames)
-
-        h = max([img.shape[0] for img in self.frames])
-        w = max([img.shape[1] for img in self.frames])
-        img_tensors = []
-        for img in self.frames:
-            img_height, img_width = img.shape
-            pad_h = (h - img_height) // 2
-            pad_w = (w - img_width) // 2
-
-            padding_img = np.zeros((h, w), dtype=img.dtype)
-            padding_img[pad_h:pad_h + img_height, pad_w:pad_w + img_width] = img
-            img_tensors.append(torch.Tensor(cv2.cvtColor(padding_img, cv2.COLOR_GRAY2RGB)
-                                            .transpose(2, 0, 1).astype(np.float32) / 255.0))
-
-        for index, seed_frame in enumerate(img_tensors):
-            cur_frames = img_tensors[index: min(index + num, total)]
-            frames_aligned = self.align_model.transform(cur_frames, seed_frame)[:, :, :, 0]
-            frame_sum = np.sum(frames_aligned * 255, axis=0)
-            # show_and_save((frame_sum / cnt).astype(np.uint8), 'resources', 'test')
-            ret_pics.append((frame_sum / len(cur_frames)).astype(np.uint8))
+        tensors = self._alignment_tensors()
+        for index, seed_frame in enumerate(tensors):
+            window = tensors[index:index + num]
+            aligned = self.align_model.transform(window, seed_frame)
+            ret_pics.append(np.mean(aligned[..., 0] * 255, axis=0).astype(np.uint8))
 
         return ret_pics
 
