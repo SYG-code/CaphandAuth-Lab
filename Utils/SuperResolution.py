@@ -102,7 +102,9 @@ class Yolo:
 
         :return: None
         """
+        self.box = [0, 0, 0, 0]
         max_confidence = self.CONFIDENCE_THRESHOLD
+        found = False
 
         pred = self.preds[0]
 
@@ -113,8 +115,9 @@ class Yolo:
 
         for r, row in enumerate(pred):
             confidence = row[4]
-            if confidence >= max_confidence:
+            if np.isfinite(confidence) and confidence >= max_confidence and np.isfinite(row[:4]).all():
                 max_confidence = confidence
+                found = True
                 x, y, w, h = row[0].item(), row[1].item(), row[2].item(), row[3].item()
                 left = int((x - 0.5 * w) * x_factor - self.offset_w)
                 top = int((y - 0.5 * h) * y_factor - self.offset_h)
@@ -122,10 +125,12 @@ class Yolo:
                 height = int(h * y_factor)
                 self.box = np.array([left, top, width, height])
 
+        if not found:
+            return
         # 检验所得边界框是否符合要求
         indexes = cv2.dnn.NMSBoxes([self.box], [max_confidence], self.SCORE_THRESHOLD, self.NMS_THRESHOLD, top_k=1)
 
-        if indexes is None:
+        if indexes is None or len(indexes) == 0:
             self.box = [0, 0, 0, 0]
 
     def detect_box(self, img: np.ndarray) -> list[int]:
@@ -148,13 +153,18 @@ class YOLOv8(Yolo):
         super().__init__(model_path, width, height, ct, st, nmst)
 
     def wrap_detection(self):
+        self.box = [0, 0, 0, 0]
         image_width, image_height, _ = self.input.shape
         x_factor = image_width / self.INPUT_WIDTH
         y_factor = image_height / self.INPUT_HEIGHT
 
-        max_confidence = self.CONFIDENCE_THRESHOLD
         pred = self.preds[0]
-        _, _, _, (index_x, index_y) = cv2.minMaxLoc(pred[4:])
+        if pred.ndim != 2 or pred.shape[0] < 5 or pred.shape[1] == 0:
+            return
+        scores = np.where(np.isfinite(pred[4:]), pred[4:], -np.inf)
+        _, max_confidence, _, (index_x, _) = cv2.minMaxLoc(scores)
+        if max_confidence < self.CONFIDENCE_THRESHOLD or not np.isfinite(pred[:4, index_x]).all():
+            return
         x, y, w, h = pred[0][index_x], pred[1][index_x], pred[2][index_x], pred[3][index_x]
         left = int((x - 0.5 * w) * x_factor - self.offset_w)
         top = int((y - 0.5 * h) * y_factor - self.offset_h)
@@ -164,7 +174,7 @@ class YOLOv8(Yolo):
 
         indexes = cv2.dnn.NMSBoxes([self.box], [max_confidence], self.SCORE_THRESHOLD, self.NMS_THRESHOLD, top_k=1)
 
-        if indexes is None:
+        if indexes is None or len(indexes) == 0:
             self.box = [0, 0, 0, 0]
 
 
@@ -178,11 +188,6 @@ class Track:
         frames = _checked_frames(frames, same_size=True)
         if not frames:
             raise ValueError('Frame sequence must not be empty')
-        params = cv2.TrackerNano_Params()
-        params.backbone = str(paths.backbone)
-        params.neckhead = str(paths.tracker_head)
-        self.tracker = cv2.TrackerNano_create(params)
-
         self.frames = frames
         self.HEIGHT, self.WIDTH = self.frames[0].shape
         # 需要将灰度图转换成RGB才能进行跟踪
@@ -195,12 +200,29 @@ class Track:
         # end = time.time()
 
         # 将预测的坐标转化回来
+        try:
+            box = np.asarray(box, dtype=float)
+        except (ValueError, TypeError):
+            raise ValueError('Detection produced no valid initial bounding box') from None
+        if box.shape != (4,) or not np.isfinite(box).all():
+            raise ValueError('Detection produced no valid initial bounding box')
         box = [round(coordinate / 16) for coordinate in box]
+        if crop_tracking_frame(self.frames[len(self.frames) >> 1], True, box) is None:
+            raise ValueError('Detection produced no valid initial bounding box')
+        x, y, w, h = box
+        right, bottom = min(self.WIDTH, x + w), min(self.HEIGHT, y + h)
+        x, y = max(0, x), max(0, y)
+        box = (x, y, right - x, bottom - y)
 
         # cv2.rectangle(cvt_frame, box, (255, 255, 0), 1)
         # show(cvt_frame, 'test')
 
-        self.tracker.init(cvt_frame, box)
+        params = cv2.TrackerNano_Params()
+        params.backbone = str(paths.backbone)
+        params.neckhead = str(paths.tracker_head)
+        self.tracker = cv2.TrackerNano_create(params)
+        if self.tracker.init(cvt_frame, box) is False:
+            raise ValueError('Tracker initialization failed')
 
     def tracking(self) -> list[np.ndarray]:
         """
