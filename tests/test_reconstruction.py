@@ -93,3 +93,13 @@ class AggregationPixelTests(unittest.TestCase):
         np.testing.assert_array_equal(results[0], expected)
         np.testing.assert_array_equal(results[1], np.full((4, 5), 100))
         self.assertEqual(results[0].dtype, np.uint8)
+
+    def test_wrong_batch_size_and_nonfinite_pixels_do_not_become_images(self):
+        transform = self.aggregate.align_model.transform
+        transform.side_effect = None
+        transform.return_value = np.zeros((1, 4, 5, 3), dtype=np.float32)
+        with self.assertRaisesRegex(ValueError, 'aligned shape'):
+            self.aggregate.img_align()
+        transform.return_value = np.full((2, 4, 5, 3), np.nan, dtype=np.float32)
+        with self.assertRaisesRegex(ValueError, 'finite'):
+            self.aggregate.aligned_dataset(2)

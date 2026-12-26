@@ -284,6 +284,16 @@ class Aggregate:
             tensors.append(gray.expand(3, -1, -1))
         return tensors
 
+    def _aligned_gray(self, sources, target, flexible=True):
+        aligned = self.align_model.transform(sources, target, flexible)
+        expected = (len(sources), target.shape[1], target.shape[2], 3)
+        if not isinstance(aligned, np.ndarray) or aligned.shape != expected:
+            raise ValueError(f'Expected aligned shape {expected}, got {getattr(aligned, "shape", None)}')
+        gray = aligned[..., 0]
+        if not np.issubdtype(gray.dtype, np.floating) or not np.isfinite(gray).all():
+            raise ValueError('Alignment must return finite floating-point pixels')
+        return np.clip(gray, 0, 1) * 255
+
     def img_align(self, flexible: bool = True, iterations: int = 100, termination_eps: float = 1e-6) -> np.ndarray:
         """
         图像插值后对齐，并合并为一张图像
@@ -296,12 +306,12 @@ class Aggregate:
 
         tensors = self._alignment_tensors()
         target = tensors[self.seed]
-        aligned = self.align_model.transform(tensors, target, flexible)
+        aligned = self._aligned_gray(tensors, target, flexible)
         # Only the seed region belongs to the requested output, excluding padding.
         top = (target.shape[1] - self.height) // 2
         left = (target.shape[2] - self.width) // 2
-        region = aligned[:, top:top + self.height, left:left + self.width, 0]
-        self.sum = np.mean(region * 255, axis=0, dtype=np.float32)
+        region = aligned[:, top:top + self.height, left:left + self.width]
+        self.sum = np.mean(region, axis=0, dtype=np.float32)
         return self.sum
 
     def aligned_dataset(self, num: int) -> list[np.ndarray]:
@@ -310,8 +320,8 @@ class Aggregate:
         tensors = self._alignment_tensors()
         for index, seed_frame in enumerate(tensors):
             window = tensors[index:index + num]
-            aligned = self.align_model.transform(window, seed_frame)
-            ret_pics.append(np.mean(aligned[..., 0] * 255, axis=0).astype(np.uint8))
+            aligned = self._aligned_gray(window, seed_frame)
+            ret_pics.append(np.mean(aligned, axis=0).astype(np.uint8))
 
         return ret_pics
 
