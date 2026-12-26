@@ -34,3 +34,27 @@ class FrameValidationTests(unittest.TestCase):
     def test_empty_iterator_fails_before_detection(self):
         with self.assertRaisesRegex(ValueError, 'must not be empty'):
             super_resolution(iter(()))
+
+
+class AggregationParameterTests(unittest.TestCase):
+    def setUp(self):
+        self.frames = [np.zeros((2, 3), dtype=np.uint8), np.ones((3, 2), dtype=np.uint8)]
+
+    def test_invalid_sizes_fail_before_alignment(self):
+        aggregate = Aggregate(self.frames, 1)
+        for value in (True, 0, -1, 1.5, None):
+            with self.subTest(value=value):
+                with self.assertRaisesRegex(ValueError, 'Magnification'):
+                    Aggregate(self.frames, value)
+                with self.assertRaisesRegex(ValueError, 'Alignment window'):
+                    aggregate.aligned_dataset(value)
+
+    def test_seed_must_index_a_frame(self):
+        for seed in (True, 0.5, 2, -3):
+            with self.subTest(seed=seed):
+                with self.assertRaisesRegex(ValueError, 'Seed'):
+                    Aggregate(self.frames, 1, seed=seed)
+        for seed in (None, -1, np.int64(1)):
+            with self.subTest(seed=seed):
+                aggregate = Aggregate(self.frames, 2, seed=seed)
+                self.assertEqual(aggregate.seed_frame.shape, (6, 4))

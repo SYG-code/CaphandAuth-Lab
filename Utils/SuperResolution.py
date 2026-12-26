@@ -1,3 +1,5 @@
+from functools import cached_property
+
 import cv2
 import numpy as np
 import torch
@@ -222,6 +224,12 @@ class Track:
         return captures
 
 
+def _positive_int(value, name):
+    if isinstance(value, bool) or not isinstance(value, (int, np.integer)) or value <= 0:
+        raise ValueError(f'{name} must be a positive integer')
+    return int(value)
+
+
 class Aggregate:
     def __init__(self,
                  frames: list[np.ndarray],
@@ -233,27 +241,34 @@ class Aggregate:
         :param frames: 图片序列
         :param seed: 种子帧编号
         :param magnification: 图片放大倍数
-        :param inter: 插值算法
+        :param paths: 模型路径配置
         """
         frames = _checked_frames(frames, same_size=False)
         if not frames:
             raise ValueError('Aggregation requires nonempty grayscale frames')
-        if magnification <= 0:
-            raise ValueError('Magnification must be positive')
-        from Utils.WeakAlign.WeakAlign import WeakAlign
-
-        self.mag = magnification
-        self.align_model = WeakAlign(model_path=paths.alignment)
+        self.mag = _positive_int(magnification, 'Magnification')
+        if seed is None:
+            seed = len(frames) // 2
+        if (isinstance(seed, bool) or not isinstance(seed, (int, np.integer))
+                or not -len(frames) <= int(seed) < len(frames)):
+            raise ValueError(f'Seed must be a valid index for {len(frames)} frames')
+        self.seed = int(seed)
+        self._alignment_path = paths.alignment
 
         # 需要将图片上采样
         self.interp = cv2.INTER_LANCZOS4
 
         self.frames = [cv2.resize(frame, (frame.shape[1] * self.mag, frame.shape[0] * self.mag),
                                   interpolation=self.interp) for frame in frames]
-        self.seed_frame = self.frames[len(frames) >> 1] if seed is None else self.frames[seed]
+        self.seed_frame = self.frames[self.seed]
         self.height, self.width = self.seed_frame.shape
-        # self.sum需要累加图片的数值，为避免溢出，每张图片累加时都要除以总图片数，所以这里用默认的float64
         self.sum = np.zeros(self.seed_frame.shape, dtype=np.float32)
+
+    @cached_property
+    def align_model(self):
+        from Utils.WeakAlign.WeakAlign import WeakAlign
+
+        return WeakAlign(model_path=self._alignment_path)
 
     def img_align(self, flexible: bool = True, iterations: int = 100, termination_eps: float = 1e-6) -> np.ndarray:
         """
@@ -274,8 +289,7 @@ class Aggregate:
         return self.sum
 
     def aligned_dataset(self, num: int) -> list[np.ndarray]:
-        if num <= 0:
-            raise ValueError('Alignment window must be positive')
+        num = _positive_int(num, 'Alignment window')
         ret_pics = []
         total = len(self.frames)
 
