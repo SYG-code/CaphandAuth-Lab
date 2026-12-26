@@ -4,6 +4,7 @@ from unittest.mock import Mock, patch
 import numpy as np
 import torch
 
+from Utils.Resources import PipelinePaths
 from Utils.SuperResolution import Aggregate, Track, super_resolution
 
 
@@ -103,3 +104,38 @@ class AggregationPixelTests(unittest.TestCase):
         transform.return_value = np.full((2, 4, 5, 3), np.nan, dtype=np.float32)
         with self.assertRaisesRegex(ValueError, 'finite'):
             self.aggregate.aligned_dataset(2)
+
+
+class ReconstructionTests(unittest.TestCase):
+    @patch('Utils.SuperResolution.cv2.TrackerNano_Params', create=True)
+    @patch('Utils.SuperResolution.cv2.TrackerNano_create', create=True)
+    @patch('Utils.SuperResolution.YOLOv8')
+    def test_only_valid_crops_reach_the_alignment_windows(self, detector, create, params):
+        frames = [np.full((4, 5), value, dtype=np.uint8) for value in (20, 50, 70, 100)]
+        detector.return_value.detect_box.return_value = (0, 0, 32, 32)
+        create.return_value.update.side_effect = [
+            (True, (1, 1, 2, 2)),
+            (False, (0, 0, 2, 2)),
+            (True, (5, 0, 1, 1)),
+            (True, (-1, 3, 2, 2)),
+        ]
+        paths = PipelinePaths(model_dir='custom-models')
+        module = Mock()
+        module.WeakAlign.return_value.transform.side_effect = (
+            lambda sources, target, flexible: torch.stack(sources).permute(0, 2, 3, 1).numpy()
+        )
+        with patch.dict('sys.modules', {'Utils.WeakAlign.WeakAlign': module}):
+            results = super_resolution(frames, paths=paths)
+
+        detector.assert_called_once_with(model_path=str(paths.detector))
+        self.assertEqual(params.return_value.backbone, str(paths.backbone))
+        self.assertEqual(params.return_value.neckhead, str(paths.tracker_head))
+        module.WeakAlign.assert_called_once_with(model_path=paths.alignment)
+        self.assertEqual(len(results), 2)
+        # At 8x scale, the final 1x1 crop occupies the middle 8x8 pixels.
+        first = np.full((16, 16), 10, dtype=np.uint8)
+        first[4:12, 4:12] = 60
+        last = np.zeros((16, 16), dtype=np.uint8)
+        last[4:12, 4:12] = 100
+        np.testing.assert_array_equal(results[0], first)
+        np.testing.assert_array_equal(results[1], last)
