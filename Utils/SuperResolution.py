@@ -5,6 +5,23 @@ import torch
 from Utils.Resources import DEFAULT_PATHS
 
 
+def _checked_frames(frames, *, same_size):
+    """Raw swipe frames share a shape, but clipped crops can differ in size."""
+    if not isinstance(frames, (list, tuple)):
+        try:
+            frames = list(frames)
+        except TypeError as exc:
+            raise ValueError('Expected a sequence of grayscale frames') from exc
+    for index, frame in enumerate(frames):
+        if not isinstance(frame, np.ndarray) or frame.ndim != 2 or not frame.size:
+            raise ValueError(f'Frame {index} must be a nonempty grayscale array')
+        if frame.dtype != np.uint8:
+            raise ValueError(f'Frame {index} must have dtype uint8, got {frame.dtype}')
+        if same_size and frame.shape != frames[0].shape:
+            raise ValueError(f'Frame {index} has shape {frame.shape}, expected {frames[0].shape}')
+    return frames
+
+
 def crop_tracking_frame(frame, success, box):
     """Clip an xywh box to the frame, returning None for unusable results."""
     if not success or box is None or frame is None or frame.ndim != 2 or not frame.size:
@@ -156,7 +173,7 @@ class Track:
 
         :param frames: 图片序列
         """
-        # 使用Nano跟踪器，加载模型参数
+        frames = _checked_frames(frames, same_size=True)
         if not frames:
             raise ValueError('Frame sequence must not be empty')
         params = cv2.TrackerNano_Params()
@@ -218,7 +235,8 @@ class Aggregate:
         :param magnification: 图片放大倍数
         :param inter: 插值算法
         """
-        if not frames or any(frame is None or frame.ndim != 2 or not frame.size for frame in frames):
+        frames = _checked_frames(frames, same_size=False)
+        if not frames:
             raise ValueError('Aggregation requires nonempty grayscale frames')
         if magnification <= 0:
             raise ValueError('Magnification must be positive')
@@ -285,6 +303,7 @@ class Aggregate:
 
 
 def super_resolution(frames, *, paths=DEFAULT_PATHS):
+    frames = _checked_frames(frames, same_size=True)
     if not frames:
         raise ValueError('Frame sequence must not be empty')
     yolo = YOLOv8(model_path=str(paths.detector))
