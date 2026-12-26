@@ -92,6 +92,14 @@ WeakAlign 初始化时还会请求 torchvision 的 ResNet101 预训练权重，�
 
 使用 `python -m unittest discover -s tests -v` 可运行合成图像与模拟跟踪测试，需要 NumPy、OpenCV 和 PyTorch，不需要模型权重。
 
+### 多帧重建的输入和输出
+
+原始帧应与 `load_frames` 的输出一致，均为同尺寸、非空的二维 `uint8` 灰度图。错误信息中的帧号从 0 开始。跟踪后允许裁剪结果大小不同，聚合时会将它们居中补零到相同尺寸。
+
+直接调用 `Aggregate` 时，放大倍数和滑动窗口长度都应为正整数。种子帧默认取中间帧，也可以使用有效的正负索引。`img_align()` 返回放大后的种子帧区域，类型为 `float32`。`aligned_dataset(num)` 为每个有效帧返回一张补齐尺寸的 `uint8` 图像，从当前帧开始对最多 `num` 帧求平均。末尾不足一窗时按实际帧数计算。
+
+运行 `python -m unittest discover -s tests -p test_reconstruction.py -v` 可单独检查重建像素、模型路径和异常输入。
+
 ## 如何检查基线
 
 在仓库根目录使用 Python 3.9 或更新版本执行以下命令。无需先准备数据和权重。
