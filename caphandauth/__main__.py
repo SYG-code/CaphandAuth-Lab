@@ -94,6 +94,13 @@ def _parser() -> argparse.ArgumentParser:
     delete = commands.add_parser("delete", help="remove one user's saved profile")
     delete.add_argument("--user", required=True)
     delete.add_argument("--profiles", default="profiles")
+
+    swipe = commands.add_parser("inspect-swipe", help="inspect captured frames and optionally export lossless PNGs")
+    swipe.add_argument("source", help="one image directory or CapImg Matrix CSV")
+    swipe.add_argument("--width", type=int, help="CSV matrix width")
+    swipe.add_argument("--height", type=int, help="CSV matrix height")
+    swipe.add_argument("--export", help="new output directory for PNG frames and a manifest")
+    swipe.add_argument("--drop-constant", action="store_true", help="omit constant frames from export only")
     return parser
 
 
@@ -167,9 +174,24 @@ def main(argv: list[str] | None = None) -> int:
             exit_code = 0 if identification.status == "identified" else 1
         elif args.command == "list":
             result = {"users": list_profiles(args.profiles)}
-        else:
+        elif args.command == "delete":
             delete_profile(args.profiles, args.user)
             result = {"deleted": args.user}
+        else:
+            from Utils.FrameInput import load_frames
+            from .swipe_quality import export_frames, inspect_frames
+
+            if (args.width is None) != (args.height is None):
+                raise ValueError("provide both --width and --height for CSV input")
+            if args.drop_constant and not args.export:
+                raise ValueError("--drop-constant requires --export")
+            shape = (args.width, args.height) if args.width is not None else None
+            frames = load_frames(args.source, shape=shape)
+            result = inspect_frames(frames)
+            if args.export:
+                manifest = export_frames(frames, args.export, drop_constant=args.drop_constant)
+                result["export_directory"] = args.export
+                result["exported_indices"] = manifest["exported_indices"]
     except (ValueError, FileNotFoundError, FileExistsError, OSError) as error:
         parser.exit(2, f"error: {error}\n")
     print(json.dumps(result, ensure_ascii=False))
