@@ -4,9 +4,12 @@ import traceback
 
 
 def check_installation():
-    """Exercise the two bundled dependencies through the desktop's normal APIs."""
+    """Exercise the bundled preview and classifier through the desktop APIs."""
     from tempfile import TemporaryDirectory
+    from time import monotonic, sleep
     import tkinter as tk
+
+    from PIL import ImageTk
 
     from caphandauth.desktop import DesktopApp
     from caphandauth.feature_csv import import_features
@@ -17,7 +20,27 @@ def check_installation():
         root = tk.Tk()
         root.withdraw()
         try:
-            DesktopApp(root, folder / "profiles")
+            app = DesktopApp(root, folder / "profiles")
+            capture = folder / "capimg.csv"
+            capture.write_text(
+                'Matrix,Size\n"[0, 10, 20, 30, 40, 50]",6\n[7 7 7 7 7 7],6\n[7 7 7 7 7 7],6\n',
+                encoding="utf-8",
+            )
+            page = app.capture_page
+            page.source = capture
+            page.width_text.set("3")
+            page.height_text.set("2")
+            page.read_selected()
+            deadline = monotonic() + 10
+            while app.busy and monotonic() < deadline:
+                root.update()
+                sleep(0.01)
+            if app.busy or page.capture is None or page.flagged.get_children() != ("2", "3"):
+                raise RuntimeError(f"Bundled capture import failed. {app.status.get()}")
+            preview = ImageTk.PhotoImage(page.image, master=root)
+            if (preview.width(), preview.height()) != (3, 2):
+                raise RuntimeError("Bundled capture preview returned unexpected image dimensions.")
+
             features = folder / "enrollment.csv"
             features.write_text("0,0\n0.1,0\n0,0.1\n-0.1,0\n0,-0.1\n", encoding="utf-8")
             model = fit_profile("check", "internal", import_features(features))

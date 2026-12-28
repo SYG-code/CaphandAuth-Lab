@@ -1,11 +1,31 @@
 """Decode flat capacitance records with the legacy per-frame grayscale mapping."""
 
+from __future__ import annotations
+
 import csv
 import re
 from pathlib import Path
 from typing import Union
 
 import numpy as np
+
+
+class CapImgCSVError(ValueError):
+    """A format error with enough detail for the desktop to guide a retry."""
+
+    def __init__(
+        self, message: str, *, kind: str, line: int | None = None, value_count: int | None = None,
+    ):
+        super().__init__(message)
+        self.kind = kind
+        self.line = line
+        self.value_count = value_count
+
+
+class _MatrixSizeError(ValueError):
+    def __init__(self, shape: tuple[int, int], value_count: int):
+        super().__init__(f"expected {shape[0] * shape[1]} Matrix values for shape {shape}, got {value_count}")
+        self.value_count = value_count
 
 
 def _parse_matrix(field: str) -> list[int]:
@@ -24,9 +44,7 @@ def _decode_frame(field: str, shape: tuple[int, int]) -> np.ndarray:
     width, height = shape
     values = _parse_matrix(field)
     if len(values) != width * height:
-        raise ValueError(
-            f"expected {width * height} Matrix values for shape {shape}, got {len(values)}"
-        )
+        raise _MatrixSizeError(shape, len(values))
 
     # Subtract in integer space so large, adjacent readings remain distinct.
     low, high = min(values), max(values)
@@ -53,25 +71,35 @@ def read_capimg_csv(path: Union[str, Path], shape: tuple[int, int]) -> list[np.n
         try:
             header = [s.strip().casefold() for s in next(reader, [])]
             if header.count("matrix") != 1:
-                raise ValueError(f"{path}: expected exactly one Matrix column")
+                raise CapImgCSVError(f"{path}: expected exactly one Matrix column", kind="header")
             column = header.index("matrix")
             for row in reader:
                 if not row:
                     continue
                 location = f"{path}, line {reader.line_num}"
                 if len(row) != len(header):
-                    raise ValueError(
+                    raise CapImgCSVError(
                         f"{location}: expected {len(header)} CSV fields, got {len(row)}. "
-                        "Quote Matrix fields containing commas."
+                        "Quote Matrix fields containing commas.",
+                        kind="record", line=reader.line_num,
                     )
                 try:
                     frames.append(_decode_frame(row[column], shape))
+                except _MatrixSizeError as exc:
+                    raise CapImgCSVError(
+                        f"{location}: invalid Matrix: {exc}", kind="size",
+                        line=reader.line_num, value_count=exc.value_count,
+                    ) from exc
                 except ValueError as exc:
-                    raise ValueError(f"{location}: invalid Matrix: {exc}") from exc
+                    raise CapImgCSVError(
+                        f"{location}: invalid Matrix: {exc}", kind="record", line=reader.line_num,
+                    ) from exc
         except csv.Error as exc:
-            raise ValueError(f"{path}, line {reader.line_num}: malformed CSV: {exc}") from exc
+            raise CapImgCSVError(
+                f"{path}, line {reader.line_num}: malformed CSV: {exc}", kind="record", line=reader.line_num,
+            ) from exc
         except UnicodeDecodeError as exc:
-            raise ValueError(f"{path}: expected UTF-8 CSV") from exc
+            raise CapImgCSVError(f"{path}: expected UTF-8 CSV", kind="encoding") from exc
     if not frames:
-        raise ValueError(f"{path}: no matrix records")
+        raise CapImgCSVError(f"{path}: no matrix records", kind="empty")
     return frames

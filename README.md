@@ -120,7 +120,7 @@ python -m compileall -q pipeline.py Utils
 
 ## 本地用户档案
 
-Windows 用户可以通过桌面窗口选择特征 CSV、注册手掌、验证一次滑动或删除档案。解压桌面包后双击 `CaphandAuth.exe` 即可打开。[Windows 使用与构建说明](docs/windows.md)
+Windows 用户可以在桌面窗口直接打开 CapImg 原始 CSV，查看灰度帧和采集检查结果。也可导入已提取的特征 CSV 注册手掌、验证一次滑动或删除档案。解压桌面包后双击 `CaphandAuth.exe` 即可打开。[Windows 使用与构建说明](docs/windows.md)
 
 已有兼容的特征向量时，也可通过[注册档案命令](caphandauth/README.md)注册用户、保存模型、在重启后验证新特征并撤销档案。该入口处理特征向量，原始图像仍需先经过对应的检测、对齐与特征提取流程；当前缺失的 `feature_swin.pth` 不会由档案模块替代。
 

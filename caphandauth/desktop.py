@@ -10,6 +10,8 @@ from threading import Thread
 import tkinter as tk
 from tkinter import filedialog, font, messagebox, ttk
 
+from .capture_import import CaptureImportError
+from .capture_page import CapturePage
 from .feature_csv import FeatureImportError, import_features
 from .svm_profiles import delete_profile, fit_profile, list_profiles, load_profile, save_profile
 from .swipe_verification import decide_swipe
@@ -23,7 +25,7 @@ def default_profile_directory() -> Path:
 
 
 def friendly_error(error: Exception) -> str:
-    if isinstance(error, FeatureImportError):
+    if isinstance(error, (CaptureImportError, FeatureImportError)):
         return str(error)
     if isinstance(error, FileExistsError):
         return "这个档案名称已存在。请换一个名称，或在档案管理中处理旧档案。"
@@ -82,18 +84,20 @@ class DesktopApp:
         shell.pack(fill="both", expand=True)
         ttk.Label(shell, text="手掌认证", font=heading).pack(anchor="w")
         ttk.Label(
-            shell, text="选择提取后的手掌特征 CSV，即可在本机创建档案和验证一次滑动。",
+            shell, text="在本机预览 CapImg 采集文件、注册档案和验证滑动。",
         ).pack(anchor="w", pady=(6, 16))
 
         tabs = ttk.Notebook(shell)
         tabs.pack(fill="both", expand=True)
+        self.capture_page = CapturePage(self._tab(tabs, "采集文件"), self._run, self._show_status)
+        self.capture_page.pack(fill="both", expand=True)
         self._build_enrollment(self._tab(tabs, "注册手掌"))
         self._build_verification(self._tab(tabs, "验证滑动"))
         self._build_profiles(self._tab(tabs, "档案管理"))
         self._register_controls(tabs)
 
         ttk.Separator(shell).pack(fill="x", pady=(12, 8))
-        self.status = tk.StringVar(value="就绪。原始 CapImg 文件需先提取特征。")
+        self.status = tk.StringVar(value="可以先打开 CapImg 导出的原始 CSV。")
         ttk.Label(shell, textvariable=self.status, wraplength=650).pack(anchor="w")
         self.refresh_profiles()
 
@@ -183,12 +187,16 @@ class DesktopApp:
             picker.configure(values=users)
             picker.set(selection if selection in users else (users[0] if users else ""))
 
+    def _show_status(self, text):
+        self.status.set(text)
+
     def _run(self, label, work: Callable, done: Callable):
         if self.busy:
             return
         self.busy = True
         self.status.set(label)
-        for control in self.controls:
+        suspended = [control for control in self.controls if not control.instate(["disabled"])]
+        for control in suspended:
             control.state(["disabled"])
 
         def task():
@@ -198,16 +206,16 @@ class DesktopApp:
                 self.pending.put((False, error))
 
         Thread(target=task, daemon=True).start()
-        self.root.after(40, self._poll, done)
+        self.root.after(40, self._poll, done, suspended)
 
-    def _poll(self, done):
+    def _poll(self, done, suspended):
         try:
             succeeded, result = self.pending.get_nowait()
         except Empty:
-            self.root.after(40, self._poll, done)
+            self.root.after(40, self._poll, done, suspended)
             return
         self.busy = False
-        for control in self.controls:
+        for control in suspended:
             control.state(["!disabled"])
         if succeeded:
             done(result)
