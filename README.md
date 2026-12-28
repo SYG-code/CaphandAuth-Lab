@@ -89,7 +89,9 @@ python -m compileall -q pipeline.py Utils
 
 ## 本地用户档案
 
-已有兼容的特征向量时，可通过[注册档案命令](caphandauth/README.md)注册用户、保存模型、在重启后验证新特征并撤销档案。该入口处理特征向量，原始图像仍需先经过对应的检测、对齐与特征提取流程；当前缺失的 `feature_swin.pth` 不会由档案模块替代。
+Windows 用户可以通过桌面窗口选择特征 CSV、注册手掌、验证一次滑动或删除档案。解压桌面包后双击 `CaphandAuth.exe` 即可打开。[Windows 使用与构建说明](docs/windows.md)
+
+已有兼容的特征向量时，也可通过[注册档案命令](caphandauth/README.md)注册用户、保存模型、在重启后验证新特征并撤销档案。该入口处理特征向量，原始图像仍需先经过对应的检测、对齐与特征提取流程；当前缺失的 `feature_swin.pth` 不会由档案模块替代。
 
 注册后可使用独立的本人/非本人验证向量[校准档案阈值](caphandauth/README.md)，查看所提供样本中的误受与误拒比例。观测结果不代表真实部署环境的认证准确率。
 
