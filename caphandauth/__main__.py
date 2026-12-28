@@ -10,6 +10,7 @@ from pathlib import Path
 
 import numpy as np
 
+from .feature_csv import read_features
 from .svm_profiles import ExtractorMismatchError, delete_profile, fit_profile, list_profiles, load_profile, save_profile
 
 
@@ -23,16 +24,6 @@ def _gamma(value: str) -> str | float:
     if not np.isfinite(number) or number <= 0:
         raise argparse.ArgumentTypeError("gamma must be positive and finite")
     return number
-
-
-def _read_features(path: str, delimiter: str) -> np.ndarray:
-    try:
-        data = np.loadtxt(path, delimiter=delimiter, ndmin=2, encoding="utf-8-sig")
-    except (OSError, ValueError) as error:
-        raise ValueError(f"cannot read numeric feature CSV {path}: {error}") from error
-    if data.ndim != 2 or data.size == 0:
-        raise ValueError(f"feature CSV {path} has no rows")
-    return data
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -103,7 +94,7 @@ def main(argv: list[str] | None = None) -> int:
     exit_code = 0
     try:
         if args.command == "enroll":
-            features = _read_features(args.features, args.delimiter)
+            features = read_features(args.features, args.delimiter)
             profile = fit_profile(
                 args.user, args.extractor_id, features,
                 kernel=args.kernel, nu=args.nu, gamma=args.gamma,
@@ -113,7 +104,7 @@ def main(argv: list[str] | None = None) -> int:
             result = {"user_id": profile.user_id, "feature_count": profile.feature_count, "enrollment_rows": len(features), "profile": str(path)}
         elif args.command == "verify":
             profile = load_profile(args.profiles, args.user, extractor_id=args.extractor_id)
-            features = _read_features(args.features, args.delimiter)
+            features = read_features(args.features, args.delimiter)
             scores = profile.scores(features)
             result = {
                 "user_id": profile.user_id,
@@ -129,8 +120,8 @@ def main(argv: list[str] | None = None) -> int:
             if Path(args.genuine).resolve() == Path(args.impostor).resolve():
                 raise ValueError("genuine and impostor validation files must differ")
             profile = load_profile(args.profiles, args.user, extractor_id=args.extractor_id)
-            genuine = _read_features(args.genuine, args.delimiter)
-            impostor = _read_features(args.impostor, args.delimiter)
+            genuine = read_features(args.genuine, args.delimiter)
+            impostor = read_features(args.impostor, args.delimiter)
             calibration = calibrate_threshold(
                 profile.scores(genuine), profile.scores(impostor),
                 max_observed_far=args.max_observed_far,
@@ -141,7 +132,7 @@ def main(argv: list[str] | None = None) -> int:
             from .swipe_verification import decide_swipe
 
             profile = load_profile(args.profiles, args.user, extractor_id=args.extractor_id)
-            scores = profile.scores(_read_features(args.features, args.delimiter))
+            scores = profile.scores(read_features(args.features, args.delimiter))
             decision = decide_swipe(
                 scores, threshold=profile.threshold,
                 minimum_frames=args.min_frames,
@@ -152,7 +143,7 @@ def main(argv: list[str] | None = None) -> int:
         elif args.command == "identify":
             from .identification import identify_swipe
 
-            features = _read_features(args.features, args.delimiter)
+            features = read_features(args.features, args.delimiter)
             profiles = []
             for user_id in list_profiles(args.profiles):
                 try:

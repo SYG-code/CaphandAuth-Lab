@@ -192,8 +192,8 @@ def save_profile(directory, profile: SVMProfile, *, replace: bool = False) -> Pa
     return target
 
 
-def load_profile(directory, user_id: str, *, extractor_id: str) -> SVMProfile:
-    """Load a numeric profile, rejecting mismatched extractors and unsafe archives."""
+def load_profile(directory, user_id: str, *, extractor_id: str | None) -> SVMProfile:
+    """Load a numeric profile. Pass None to inspect its stored extractor identity."""
     target = _profile_path(directory, user_id)
     if target.stat().st_size > _MAX_ARCHIVE_BYTES:
         raise ValueError("profile archive is too large")
@@ -206,7 +206,7 @@ def load_profile(directory, user_id: str, *, extractor_id: str) -> SVMProfile:
             metadata = json.loads(bytes(archive["metadata"]).decode("utf-8"))
             if not isinstance(metadata, dict) or metadata.get("schema_version") != 1 or metadata.get("user_id") != user_id:
                 raise ValueError("profile schema or user ID mismatch")
-            if metadata.get("extractor_id") != extractor_id:
+            if extractor_id is not None and metadata.get("extractor_id") != extractor_id:
                 raise ExtractorMismatchError("extractor ID mismatch; use the same feature extractor as enrollment")
             return SVMProfile(
                 user_id=user_id,
