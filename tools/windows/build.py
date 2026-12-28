@@ -37,8 +37,11 @@ def copy_notices(bundle):
     conda_tcl_notices = (base / "pkgs").glob(
         f"tk-{tcl_version}-*/info/licenses/tcl{tcl_version}/license.terms"
     )
+    tcl_sources = (base / "tcl/tcl8.6/license.terms", base / "Library/lib/tcl8.6/license.terms", *conda_tcl_notices)
+    if tcl_version == "8.6.14":
+        tcl_sources += (ROOT / "third_party" / "Tcl-LICENSE.txt",)
     for label, sources in (
-        ("Tcl", (base / "tcl/tcl8.6/license.terms", base / "Library/lib/tcl8.6/license.terms", *conda_tcl_notices)),
+        ("Tcl", tcl_sources),
         ("Tk", (base / "tcl/tk8.6/license.terms", base / "Library/lib/tk8.6/license.terms")),
     ):
         for source in sources:
