@@ -31,7 +31,7 @@ def import_features(path) -> np.ndarray:
         delimiter = ";" if ";" in first_row else ","
         columns = (column.strip().strip('"').casefold() for column in first_row.split(delimiter))
         if "matrix" in columns:
-            raise FeatureImportError("这是 CapImg 原始采集文件。请选用特征提取后生成的 CSV。")
+            raise FeatureImportError("这是 CapImg 原始采集文件。可在「采集文件」查看，当前操作需要提取后的特征 CSV。")
         try:
             features = read_features(path, delimiter)
         except ValueError as error:
