@@ -51,6 +51,63 @@ class FramePreviewTests(unittest.TestCase):
         with patch("app.preview.filedialog.askdirectory", return_value=str(path)):
             self.viewer.choose_directory()
 
+    def test_local_checks_show_quality_and_keep_input_when_models_are_missing(self):
+        viewer = self.viewer
+        for name in ("2.png", "10.png"):
+            Image.new("L", (2, 2), 17).save(self.directory / name)
+        Image.fromarray(np.array([[0, 1], [2, 255]], dtype=np.uint8)).save(self.directory / "1.png")
+        with patch("app.preview.model_issues", return_value=["feature_model: /models/missing.pth"]) as check:
+            self.choose(self.directory)
+            self.assertIn("已读取 3 帧", viewer.status["text"])
+            self.assertEqual(viewer.image.getpixel((1, 1)), 255)
+            check.assert_not_called()
+            viewer.update_idletasks()
+            check.assert_called_once_with()
+        self.assertIn("恒定帧 2 张", viewer.status["text"])
+        self.assertIn("相邻重复帧 1 张", viewer.status["text"])
+        self.assertIn("当前帧灰度 0–255", viewer.status["text"])
+        self.assertIn("模型预检发现问题", viewer.status["text"])
+        self.assertIn("未执行认证", viewer.status["text"])
+        self.assertTrue(viewer.run.instate(["disabled"]))
+        self.assertTrue(viewer.tabs[1].instate(["disabled"]))
+        viewer.next.invoke()
+        self.assertNotIn("与上一帧相同", viewer.status["text"])
+        viewer.next.invoke()
+        self.assertIn("与上一帧相同", viewer.status["text"])
+        self.assertIn("当前帧灰度 17–17", viewer.status["text"])
+        with patch("app.preview.messagebox.showinfo") as info:
+            viewer.details.invoke()
+            self.assertIn("/models/missing.pth", info.call_args.args[1])
+        viewer.show_example()
+        self.assertEqual(viewer.details.winfo_manager(), "")
+        self.assertNotIn("模型预检", viewer.status["text"])
+
+    def test_successful_file_check_does_not_run_authentication(self):
+        Image.new("L", (3, 2), 7).save(self.directory / "1.png")
+        with patch("app.preview.model_issues", return_value=[]):
+            self.choose(self.directory)
+            self.viewer.update_idletasks()
+        self.assertIn("模型文件预检通过", self.viewer.status["text"])
+        self.assertIn("未执行认证", self.viewer.status["text"])
+        self.assertEqual(len(self.viewer.outputs), 1)
+
+    def test_return_to_example_cancels_pending_checks(self):
+        Image.new("L", (3, 2), 7).save(self.directory / "1.png")
+        with patch("app.preview.inspect_frames") as inspect:
+            self.choose(self.directory)
+            self.viewer.show_example()
+            self.viewer.update_idletasks()
+            inspect.assert_not_called()
+        self.assertIn("合成输入", self.viewer.status["text"])
+
+    def test_close_cancels_scheduled_check(self):
+        viewer = self.viewer
+        viewer.show_sequence("local", synthetic_frames())
+        pending = viewer.pending_check
+        self.assertIn(pending, viewer.tk.call("after", "info"))
+        viewer.destroy()
+        self.assertNotIn(pending, viewer.tk.call("after", "info"))
+
     def test_demo_keeps_frame_index_and_exposes_each_stage(self):
         viewer = self.viewer
         self.assertTrue(viewer.tabs[1].instate(["disabled"]))

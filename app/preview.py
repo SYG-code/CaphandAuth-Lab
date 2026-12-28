@@ -8,6 +8,8 @@ from PIL import Image, ImageTk
 
 from Utils.FrameInput import load_frames
 from app.demo import WINDOW_SIZE, center_crops, mean_frames
+from app.preflight import model_issues
+from caphandauth.swipe_quality import inspect_frames
 
 
 def synthetic_frames() -> list[np.ndarray]:
@@ -38,6 +40,8 @@ class FramePreview(ttk.Frame):
         stages.grid(row=2, column=0, sticky="ew")
         self.run = ttk.Button(stages, text="运行 CPU 演示", command=self.run_demo)
         self.run.pack(side="left", padx=(0, 12))
+        self.details = ttk.Button(stages, text="模型详情", command=self.show_model_details)
+        self.pending_check = None
         self.stage = tk.IntVar(master=self, value=0)
         self.tabs = []
         for index, name in enumerate(("输入帧", "裁剪帧", "聚合帧")):
@@ -71,9 +75,13 @@ class FramePreview(ttk.Frame):
         directory = filedialog.askdirectory(parent=self, title="选择一次滑动的图像目录", mustexist=True)
         if not directory:
             return
+        previous_status = self.status["text"]
+        self.status.configure(text=f"正在读取图像序列…\n{directory}")
+        self.update_idletasks()
         try:
             frames = load_frames(directory)
         except (OSError, ValueError) as exc:
+            self.status.configure(text=previous_status)
             messagebox.showerror(
                 "读取图像序列失败",
                 f"请选择包含同尺寸、可解码图像的目录。\n\n{exc}",
@@ -82,7 +90,20 @@ class FramePreview(ttk.Frame):
             return
         self.show_sequence(directory, frames)
 
+    def cancel_checks(self):
+        if self.pending_check is not None:
+            self.after_cancel(self.pending_check)
+            self.pending_check = None
+
+    def destroy(self):
+        self.cancel_checks()
+        super().destroy()
+
     def show_sequence(self, source, frames, *, synthetic=False):
+        self.cancel_checks()
+        self.quality = None
+        self.issues = []
+        self.details.pack_forget()
         self.source.configure(text=source)
         self.frames = frames
         self.outputs = [frames]
@@ -90,10 +111,51 @@ class FramePreview(ttk.Frame):
         self.run.configure(state="normal" if synthetic else "disabled")
         for tab in self.tabs[1:]:
             tab.configure(state="disabled")
-        status = "合成输入已就绪 · 等待裁剪和聚合" if synthetic else "本地图像仅供预览，CPU 演示仅用于合成示例。"
+        status = "合成输入已就绪 · 等待裁剪和聚合" if synthetic else f"已读取 {len(frames)} 帧 · 正在检查帧质量…"
         self.status.configure(text=status)
         self.index = 0
         self.display_frame()
+        if not synthetic:
+            self.pending_check = self.after_idle(self.inspect_sequence)
+
+    def inspect_sequence(self):
+        self.pending_check = None
+        try:
+            self.quality = inspect_frames(self.frames)
+        except ValueError as exc:
+            self.status.configure(text=f"帧检查失败：{exc}\n已跳过模型预检和认证。")
+            return
+        self.status.configure(text="帧检查完成 · 正在预检模型文件…")
+        self.pending_check = self.after_idle(self.check_models)
+
+    def check_models(self):
+        self.pending_check = None
+        self.issues = model_issues()
+        self.details.pack(side="right")
+        self.display_quality()
+
+    def show_model_details(self):
+        report = "\n\n".join(self.issues) or "指定的模型文件和默认缓存均已找到。"
+        messagebox.showinfo(
+            "模型文件预检",
+            f"{report}\n\n仅预检本地文件，未验证权重兼容性。未加载模型或执行认证。",
+            parent=self,
+        )
+
+    def display_quality(self):
+        frame = self.quality["frames"][self.index]
+        flags = []
+        if frame["constant"]:
+            flags.append("恒定帧")
+        if frame["same_as_previous"]:
+            flags.append("与上一帧相同")
+        models = "模型预检发现问题，请查看模型详情" if self.issues else "模型文件预检通过"
+        self.status.configure(text=(
+            f"帧检查完成 · 恒定帧 {len(self.quality['constant_frames'])} 张"
+            f" · 相邻重复帧 {len(self.quality['repeated_frames'])} 张\n"
+            f"当前帧灰度 {frame['min']}–{frame['max']}    {' · '.join(flags)}\n"
+            f"{models} · 未执行认证"
+        ))
 
     def run_demo(self):
         if self.run.instate(["disabled"]):
@@ -113,7 +175,9 @@ class FramePreview(ttk.Frame):
 
     def display_frame(self):
         count = len(self.frames)
-        if len(self.outputs) > 1:
+        if self.quality is not None and self.pending_check is None:
+            self.display_quality()
+        elif len(self.outputs) > 1:
             end = min(self.index + WINDOW_SIZE, count)
             window = f"第 {self.index + 1} 至 {end} 帧" if end > self.index + 1 else f"第 {end} 帧"
             self.status.configure(text=(
