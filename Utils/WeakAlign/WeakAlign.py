@@ -6,6 +6,7 @@ import torch.nn.functional as F
 from torch.autograd import Variable
 import matplotlib.pyplot as plt
 
+from Utils.Resources import DEFAULT_PATHS
 from Utils.WeakAlign.CNNGeometricModel import TwoStageCNNGeometric
 from Utils.WeakAlign.Transformation import GeometricTnf
 
@@ -13,7 +14,7 @@ use_cuda = torch.cuda.is_available()
 
 
 class WeakAlign:
-    def __init__(self, model_path='Models/weakalign_resnet101_affine_tps.pth.tar'):
+    def __init__(self, model_path=DEFAULT_PATHS.alignment):
         """
         加载模型
 

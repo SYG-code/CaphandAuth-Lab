@@ -28,6 +28,21 @@
 
 WeakAlign 对应的研究为 I. Rocco、R. Arandjelović、J. Sivic 的 *End-to-end weakly-supervised semantic alignment*。仓库中的许可副本保留了 Ignacio Rocco 的版权声明。[论文](https://arxiv.org/abs/1712.06861) · [上游许可证原文](https://github.com/ignacio-rocco/weakalign/blob/52505eaeed52dc82cf755919b119ef99fe8b1ed1/LICENSE)
 
+## 本地预览输入帧
+
+在仓库根目录使用带 Tkinter 的 Python 3.9 或更新版本运行：
+
+```sh
+python -m pip install numpy "Pillow>=9.1"
+python -m app
+```
+
+窗口默认显示合成的移动灰度光斑。点击“运行 CPU 演示”，在“输入帧”“裁剪帧”“聚合帧”间切换，对照同一帧位置的结果。演示无需 GPU、网络或模型权重。固定中心裁剪替代检测与跟踪，跳过帧间对齐，用灰度均值模拟聚合。每个位置从当前帧起最多取四帧，末尾按剩余帧数求均值。界面会标明这些测试替身，演示止于聚合图。
+
+点击“选择图像目录…”打开一次滑动的图像序列，用“上一帧”和“下一帧”浏览，查看帧序号、总帧数和原图尺寸。本地图像仅供预览。点击“合成示例”可切回示例。目录格式见[输入说明](docs/data-input.md)。
+
+在桌面环境运行 `python -m unittest discover -s tests/app_preview -v` 检查预览功能。
+
 ## 导入一次滑动的灰度帧
 
 仅导入数据需要 NumPy 和 Pillow。图像目录按文件名自然排序，CSV 按原始记录顺序读取。CSV 的 `shape` 参数按 **(宽, 高)** 传入，每帧返回 **(高, 宽)** 的二维 `uint8` 数组。
@@ -45,7 +60,7 @@ frames = load_frames("data/recording.csv", shape=(37, 49))
 
 ### 模型文件
 
-本仓库通过 Git LFS 提供下表前四个模型文件。安装 Git LFS 后，在仓库根目录运行 `git lfs pull` 下载权重，再运行 `git lfs fsck` 检查完整性。请从仓库根目录启动程序，以便正确读取 `Models/` 中的文件。
+本仓库通过 Git LFS 提供下表前四个模型文件。安装 Git LFS 后，在仓库根目录运行 `git lfs pull` 下载权重，再运行 `git lfs fsck` 检查完整性。默认路径以仓库所在位置为准，可从任意工作目录运行[资源预检与认证接口](docs/auth-results.md)。
 
 | 默认文件路径 | 用途 | 加载位置 |
 | --- | --- | --- |
@@ -53,7 +68,7 @@ frames = load_frames("data/recording.csv", shape=(37, 49))
 | `Models/nanotrack_backbone_sim.onnx` | NanoTrack 特征提取 | [Track](Utils/SuperResolution.py) |
 | `Models/nanotrack_head_sim.onnx` | NanoTrack 跟踪预测 | [Track](Utils/SuperResolution.py) |
 | `Models/weakalign_resnet101_affine_tps.pth.tar` | 帧间对齐 | [WeakAlign](Utils/WeakAlign/WeakAlign.py) |
-| `/mnt/CapPalmAuth/feature_models/agg/feature_swin.pth` | 注册和认证时提取特征 | [register、authentication](pipeline.py) |
+| `Models/feature_swin.pth` 或 `--feature-model` 指定的文件 | 注册和认证时提取特征 | [register、authentication](pipeline.py) |
 
 WeakAlign 初始化时还会请求 torchvision 的 ResNet101 预训练权重，离线环境需提前准备缓存。
 
@@ -61,7 +76,7 @@ WeakAlign 初始化时还会请求 torchvision 的 ResNet101 预训练权重，�
 
 ### 数据目录
 
-使用[公开数据集](https://github.com/QueueRear/CaphandAuth_Dataset/tree/main/dataset)时无需安装 CapImg。下表以 `/mnt/CapPalmAuth/dataset/` 为根目录。尖括号表示实际目录名。
+使用[公开数据集](https://github.com/QueueRear/CaphandAuth_Dataset/tree/main/dataset)时无需安装 CapImg。下表以仓库下的 `dataset/` 为默认根目录。尖括号表示实际目录名。
 
 | 用途 | 代码读取的相对目录 | 公开数据与准备要求 |
 | --- | --- | --- |
@@ -71,7 +86,23 @@ WeakAlign 初始化时还会请求 torchvision 的 ResNet101 预训练权重，�
 
 [pipeline.py](pipeline.py) 只选取 `d_q_c_di`、`d_q_c_ver`、`d_q_s_su`、`d_s_c_su`、`d_s_s_di`、`d_s_s_ver` 六类注册序列。认证时从 `control/` 随机选取一个序列。序列内图像按文件名自然排序，同一序列的帧尺寸需一致。[ParameterSelection.py](Utils/ParameterSelection.py) 单独读取负样本。
 
-**预热编号**：入口先访问编号 `61`，再遍历 `0–59`。公开的 Dataset-1 和 Dataset-2a 仅含 `0–59`。按原入口运行还需准备编号 `61` 的注册和认证序列，或另行调整预热逻辑。
+默认入口先访问预热编号 `61`，再遍历 `0–59`。公开的 Dataset-1 和 Dataset-2a 仅含 `0–59`，可用 `--users 0 1` 等参数指定实际准备好的用户。
+
+## 跟踪与聚合
+
+调用 `super_resolution(frames, paths=PipelinePaths(model_dir="Models"))` 可指定模型目录，`PipelinePaths` 从 `Utils.Resources` 导入。输入是按顺序排列的灰度帧。跟踪失败或完全越界的帧会被跳过，部分越界的框会裁剪到图像边界。如果没有有效的裁剪结果，程序会抛出 `ValueError`。
+
+检测未达到置信度阈值、初始检测框无效或跟踪器初始化明确失败时，流程不会继续跟踪，并会抛出 `ValueError`。部分越界的初始框会先裁剪到图像范围。
+
+使用 `python -m unittest discover -s tests -v` 可运行合成图像与模拟跟踪测试，需要 NumPy、OpenCV 和 PyTorch，不需要模型权重。
+
+### 多帧重建的输入和输出
+
+原始帧应与 `load_frames` 的输出一致，均为同尺寸、非空的二维 `uint8` 灰度图。错误信息中的帧号从 0 开始。跟踪后允许裁剪结果大小不同，聚合时会将它们居中补零到相同尺寸。
+
+直接调用 `Aggregate` 时，放大倍数和滑动窗口长度都应为正整数。种子帧默认取中间帧，也可以使用有效的正负索引。`img_align()` 返回放大后的种子帧区域，类型为 `float32`。`aligned_dataset(num)` 为每个有效帧返回一张补齐尺寸的 `uint8` 图像，从当前帧开始对最多 `num` 帧求平均。末尾不足一窗时按实际帧数计算。
+
+运行 `python -m unittest discover -s tests -p test_reconstruction.py -v` 可单独检查重建像素、模型路径和异常输入。
 
 ## 如何检查基线
 
@@ -85,7 +116,7 @@ python -m compileall -q pipeline.py Utils
 
 **运行环境**。代码导入 PyTorch、torchvision、OpenCV（含 TrackerNano）、NumPy、pandas、SciPy、scikit-learn、Pillow 和 Matplotlib。原有子项目使用过不同环境，当前基线尚无经端到端验证的依赖组合。
 
-`register()` 返回分类器、阈值和三段耗时。`authentication()` 在内部按阈值计算每帧判定，目前仅返回两段平均耗时。耗时记录不能用来推断认证准确率。
+`register()` 和 `authentication()` 保留原有计时返回值。需要分类器、阈值和逐帧判定时，使用 [register_result() 和 authentication_result()](docs/auth-results.md)。两种分类器都按分数大于或等于阈值判为通过。
 
 ## 本地用户档案
 
@@ -98,6 +129,8 @@ Windows 用户可以通过桌面窗口选择特征 CSV、注册手掌、验证�
 一次滑动产生多帧特征时，可用[整次滑动验证命令](caphandauth/README.md)得到一个通过或拒绝结果，并通过退出码接入其他程序。
 
 不预先提供用户 ID 时，可用[手掌滑动查找命令](caphandauth/README.md)对已注册档案进行 1:N 检查；只有唯一档案通过才返回匹配身份。
+
+同一命令还提供[采集数据检查与 PNG 导出](caphandauth/README.md)，可直接处理 CapImg 矩阵 CSV 或灰度图目录，标出恒定和重复帧并保留原始帧号；这一步不需要模型权重。
 
 ## 查看实验耗时
 

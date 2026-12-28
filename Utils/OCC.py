@@ -7,8 +7,15 @@ from torch.autograd import Variable
 from torch.utils.data import DataLoader
 from sklearn.svm import OneClassSVM
 
+from Utils.Scores import score_vector
+
 
 class OneClassClassifier(nn.Module, BaseEstimator, metaclass=ABCMeta):
+    """Forward and predict return inlier scores, not probabilities or labels.
+
+    Larger values favor the registered user. The separate score() method
+    returns a scalar for cross-validation, never an authentication decision.
+    """
     def __init__(self):
         super(OneClassClassifier, self).__init__()
         self.clf = None
@@ -57,23 +64,14 @@ class OneClassClassifier(nn.Module, BaseEstimator, metaclass=ABCMeta):
         :return:
         """
         self.eval()
-        y_scores = self(X)
-
-        if isinstance(y_scores, torch.Tensor):
-            mean = torch.mean(y_scores)
-            std = torch.std(y_scores)
-            minimum = torch.min(y_scores)
-            recall = torch.sum(y_scores >= ((mean + minimum) / 2)) / len(y_scores)
-        else:
-            mean = np.mean(y_scores)
-            std = np.std(y_scores)
-            minimum = np.min(y_scores)
-            recall = np.sum(y_scores >= ((mean + minimum) / 2)) / len(y_scores)
-
-        return 2 * recall / (std + 1e-38)
+        y_scores = score_vector(self.predict(X), expected=len(X))
+        recall = np.mean(y_scores >= (y_scores.mean() + y_scores.min()) / 2)
+        return float(2 * recall / (y_scores.std() + 1e-38))
 
 
 class SVMOneClassClassifier(OneClassClassifier):
+    """Signed decision_function value, with positive values inside the SVM boundary."""
+
     def __init__(self, kernel='rbf', degree=3, gamma='scale', nu=0.5):
         super(SVMOneClassClassifier, self).__init__()
         self.kernel = kernel
@@ -97,6 +95,8 @@ class SVMOneClassClassifier(OneClassClassifier):
 
 
 class VAEOneClassClassifier(OneClassClassifier):
+    """Negative reconstruction MSE. A score closer to zero is a better match."""
+
     def __init__(self, in_chans, device, hidden_size=128, batch_size=4, lr=2e-4, epochs=70):
         super(VAEOneClassClassifier, self).__init__()
         self.in_chans = in_chans
@@ -155,9 +155,7 @@ class VAEOneClassClassifier(OneClassClassifier):
             x_recon, _, __ = self.clf(x)
             recon_loss = nn.functional.mse_loss(x_recon, x, reduction='none')
             recon_loss = recon_loss.mean(dim=1)
-        # Lower scores mean more possible to be positive
-        # Take negative to ensure higher scores are more positive
-        return -(recon_loss.view(-1))
+        return -recon_loss.view(-1)
 
     def score(self, X, y, sample_weight=None):
         return super(VAEOneClassClassifier, self).score(X, y, sample_weight)
@@ -235,4 +233,3 @@ class VAE(nn.Module):
         kld_loss = -0.5 * torch.sum(1 + log_var - mean.pow(2) - log_var.exp())
 
         return recon_loss + kld_loss
-    
