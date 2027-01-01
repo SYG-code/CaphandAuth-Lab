@@ -71,6 +71,23 @@ def check_installation():
             wait_for_desktop()
             if "check" not in app.verify_result.get():
                 raise RuntimeError(f"Bundled profile lookup failed. {app.status.get()}")
+
+            negatives = folder / "other-user.csv"
+            negatives.write_text("3;3\n", encoding="utf-8")
+            app.refresh_profiles()
+            calibration = app.calibration_page
+            calibration.genuine_file.path = swipe
+            calibration.impostor_file.path = negatives
+            calibration._calculate()
+            wait_for_desktop()
+            proposal = calibration.preview
+            if proposal is None or load_profile(folder / "profiles", "check", extractor_id=None).threshold != model.threshold:
+                raise RuntimeError(f"Bundled calibration preview failed. {app.status.get()}")
+            calibration._save()
+            wait_for_desktop()
+            saved = load_profile(folder / "profiles", "check", extractor_id=None)
+            if saved.threshold != proposal.result.threshold or saved.threshold == model.threshold:
+                raise RuntimeError(f"Bundled calibration did not persist the proposed threshold. {app.status.get()}")
             root.update_idletasks()
         finally:
             root.destroy()
