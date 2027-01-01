@@ -3,10 +3,9 @@
 from __future__ import annotations
 
 import argparse
-from dataclasses import asdict, replace
+from dataclasses import asdict
 import json
 import sys
-from pathlib import Path
 
 import numpy as np
 
@@ -122,19 +121,18 @@ def main(argv: list[str] | None = None) -> int:
                 ],
             }
         elif args.command == "calibrate":
-            from .calibration import calibrate_threshold
+            from .calibration import check_validation_files, preview_profile_calibration, save_profile_calibration
 
-            if Path(args.genuine).resolve() == Path(args.impostor).resolve():
-                raise ValueError("genuine and impostor validation files must differ")
+            check_validation_files(args.genuine, args.impostor)
             profile = load_profile(args.profiles, args.user, extractor_id=args.extractor_id)
             genuine = read_features(args.genuine, args.delimiter)
             impostor = read_features(args.impostor, args.delimiter)
-            calibration = calibrate_threshold(
-                profile.scores(genuine), profile.scores(impostor),
+            preview = preview_profile_calibration(
+                profile, genuine, impostor,
                 max_observed_far=args.max_observed_far,
             )
-            save_profile(args.profiles, replace(profile, threshold=calibration.threshold), replace=True)
-            result = {"user_id": profile.user_id, **asdict(calibration)}
+            save_profile_calibration(args.profiles, preview)
+            result = {"user_id": profile.user_id, **asdict(preview.result)}
         elif args.command == "verify-swipe":
             from .swipe_verification import decide_swipe
 

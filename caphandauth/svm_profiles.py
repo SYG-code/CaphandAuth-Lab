@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, fields
 from pathlib import Path
 import json
 import math
@@ -23,6 +23,10 @@ _MAX_UNPACKED_BYTES = 128 * 1024 * 1024
 
 class ExtractorMismatchError(ValueError):
     """The saved profile was produced by a different feature extractor."""
+
+
+class ProfileChangedError(ValueError):
+    """The saved profile differs from the version used to prepare an update."""
 
 
 def _validate_user_id(user_id: str) -> str:
@@ -156,8 +160,20 @@ def _profile_path(directory, user_id: str) -> Path:
     return Path(directory) / f"{_validate_user_id(user_id)}.npz"
 
 
-def save_profile(directory, profile: SVMProfile, *, replace: bool = False) -> Path:
-    """Atomically save a profile; the archive contains only JSON and numeric arrays."""
+def _require_current_profile(directory, expected: SVMProfile) -> None:
+    try:
+        current = load_profile(directory, expected.user_id, extractor_id=None)
+    except FileNotFoundError as error:
+        raise ProfileChangedError("profile changed since the update was prepared") from error
+    for field in fields(expected):
+        if not np.array_equal(getattr(expected, field.name), getattr(current, field.name)):
+            raise ProfileChangedError("profile changed since the update was prepared")
+
+
+def save_profile(directory, profile: SVMProfile, *, replace: bool = False, expected: SVMProfile | None = None) -> Path:
+    """Save atomically, optionally checking the previously observed profile before replacing it."""
+    if expected is not None and (not replace or expected.user_id != profile.user_id):
+        raise ValueError("expected profile must refer to the profile being replaced")
     target = _profile_path(directory, profile.user_id)
     target.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     if target.exists() and not replace:
@@ -185,6 +201,8 @@ def save_profile(directory, profile: SVMProfile, *, replace: bool = False) -> Pa
             )
             output.flush()
             os.fsync(output.fileno())
+        if expected is not None:
+            _require_current_profile(directory, expected)
         os.replace(temporary_name, target)
     finally:
         if os.path.exists(temporary_name):
