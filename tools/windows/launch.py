@@ -11,9 +11,15 @@ def check_installation():
 
     from PIL import ImageTk
 
+    from caphandauth.capture_import import export_capture
     from caphandauth.desktop import DesktopApp
     from caphandauth.feature_csv import import_features
     from caphandauth.svm_profiles import fit_profile, load_profile, save_profile
+
+    if getattr(sys, "frozen", False):
+        bundle = Path(__file__).resolve().parent
+        if not (bundle / "docs" / "windows.md").is_file() or not (bundle / "Third-party notices").is_dir():
+            raise RuntimeError("The package is missing its user guide or dependency notices.")
 
     with TemporaryDirectory() as directory:
         folder = Path(directory)
@@ -21,6 +27,15 @@ def check_installation():
         root.withdraw()
         try:
             app = DesktopApp(root, folder / "profiles")
+
+            def wait_for_desktop():
+                deadline = monotonic() + 10
+                while app.busy and monotonic() < deadline:
+                    root.update()
+                    sleep(0.01)
+                if app.busy:
+                    raise RuntimeError(f"Desktop operation did not complete. {app.status.get()}")
+
             capture = folder / "capimg.csv"
             capture.write_text(
                 'Matrix,Size\n"[0, 10, 20, 30, 40, 50]",6\n[7 7 7 7 7 7],6\n[7 7 7 7 7 7],6\n',
@@ -31,15 +46,15 @@ def check_installation():
             page.width_text.set("3")
             page.height_text.set("2")
             page.read_selected()
-            deadline = monotonic() + 10
-            while app.busy and monotonic() < deadline:
-                root.update()
-                sleep(0.01)
-            if app.busy or page.capture is None or page.flagged.get_children() != ("2", "3"):
+            wait_for_desktop()
+            if page.capture is None or page.flagged.get_children() != ("2", "3"):
                 raise RuntimeError(f"Bundled capture import failed. {app.status.get()}")
             preview = ImageTk.PhotoImage(page.image, master=root)
             if (preview.width(), preview.height()) != (3, 2):
                 raise RuntimeError("Bundled capture preview returned unexpected image dimensions.")
+            exported, count = export_capture(page.capture, folder, drop_constant=True)
+            if count != 1 or not (exported / "frame_0001.png").is_file() or not (exported / "manifest.json").is_file():
+                raise RuntimeError("Bundled PNG export did not preserve the expected frame and report.")
 
             features = folder / "enrollment.csv"
             features.write_text("0,0\n0.1,0\n0,0.1\n-0.1,0\n0,-0.1\n", encoding="utf-8")
@@ -49,6 +64,13 @@ def check_installation():
             accepted, rejected = model.verify([[0.03, 0.02], [3, 3]])
             if not accepted or rejected:
                 raise RuntimeError("Bundled SVM returned unexpected verification results.")
+            swipe = folder / "attempt.csv"
+            swipe.write_text("0.03,0.02\n" * 3, encoding="utf-8")
+            app.verify_file.path = swipe
+            app._identify()
+            wait_for_desktop()
+            if "check" not in app.verify_result.get():
+                raise RuntimeError(f"Bundled profile lookup failed. {app.status.get()}")
             root.update_idletasks()
         finally:
             root.destroy()
