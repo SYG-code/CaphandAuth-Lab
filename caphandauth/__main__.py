@@ -11,7 +11,7 @@ from pathlib import Path
 import numpy as np
 
 from .feature_csv import read_features
-from .svm_profiles import ExtractorMismatchError, delete_profile, fit_profile, list_profiles, load_profile, save_profile
+from .svm_profiles import delete_profile, fit_profile, list_profiles, load_profile, save_profile
 
 
 def _gamma(value: str) -> str | float:
@@ -148,17 +148,11 @@ def main(argv: list[str] | None = None) -> int:
             result = {"user_id": profile.user_id, "threshold": profile.threshold, **asdict(decision)}
             exit_code = 0 if decision.accepted else 1
         elif args.command == "identify":
-            from .identification import identify_swipe
+            from .identification import identify_saved_swipe
 
             features = read_features(args.features, args.delimiter)
-            profiles = []
-            for user_id in list_profiles(args.profiles):
-                try:
-                    profiles.append(load_profile(args.profiles, user_id, extractor_id=args.extractor_id))
-                except ExtractorMismatchError:
-                    continue
-            identification = identify_swipe(
-                profiles, features, minimum_frames=args.min_frames,
+            identification = identify_saved_swipe(
+                args.profiles, features, extractor_id=args.extractor_id, minimum_frames=args.min_frames,
                 minimum_pass_fraction=args.min_pass_fraction,
             )
             result = asdict(identification)

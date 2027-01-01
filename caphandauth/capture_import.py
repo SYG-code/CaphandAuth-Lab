@@ -6,14 +6,19 @@ from pathlib import Path
 import numpy as np
 
 from Utils.CapImgCSV import CapImgCSVError, read_capimg_csv
-from .swipe_quality import inspect_frames
+from Utils.FrameInput import read_image_directory
+from .swipe_quality import export_frames, inspect_frames
 
 
 DEFAULT_CAPTURE_SHAPE = (37, 49)
 
 
-class CaptureImportError(ValueError):
-    """An import problem with instructions suitable for the desktop."""
+class CaptureError(ValueError):
+    """A capture operation failed with an actionable message."""
+
+
+class CaptureImportError(CaptureError):
+    """A file or directory could not be loaded as a capture."""
 
 
 @dataclass(frozen=True)
@@ -48,3 +53,32 @@ def load_capture(source: Path, shape: tuple[int, int] = DEFAULT_CAPTURE_SHAPE) -
     except OSError as error:
         raise CaptureImportError("无法打开采集文件。请检查文件位置和读取权限。") from error
     return Capture(source, frames, inspect_frames(frames))
+
+
+def load_image_capture(source: Path) -> Capture:
+    source = Path(source)
+    try:
+        frames = read_image_directory(source)
+    except (OSError, ValueError) as error:
+        raise CaptureImportError(
+            f"无法读取图像序列。请选择包含同尺寸、可打开图像的文件夹。\n{error}"
+        ) from error
+    return Capture(source, frames, inspect_frames(frames))
+
+
+def export_capture(capture: Capture, parent: Path, *, drop_constant: bool = False) -> tuple[Path, int]:
+    """Choose a fresh export folder and keep the source frame numbers."""
+    if drop_constant and capture.report["nonconstant_frame_count"] == 0:
+        raise CaptureError("全部帧的灰度都相同。取消「跳过恒定帧」后可导出全部原始帧。")
+    parent = Path(parent)
+    stem = f"{capture.source.stem}-frames"
+    destination = parent / stem
+    number = 2
+    while destination.exists() or destination.is_symlink():
+        destination = parent / f"{stem}-{number}"
+        number += 1
+    try:
+        manifest = export_frames(capture.frames, destination, drop_constant=drop_constant)
+    except OSError as error:
+        raise CaptureError("无法保存图片。请检查目标文件夹的写入权限，或换一个位置。") from error
+    return destination, len(manifest["exported_indices"])
