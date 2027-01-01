@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Iterable
 
-from .svm_profiles import SVMProfile
+from .svm_profiles import ExtractorMismatchError, SVMProfile, list_profiles, load_profile
 from .swipe_verification import decide_swipe
 
 
@@ -54,4 +54,19 @@ def identify_swipe(
         candidate_count=len(candidates),
         profile_count=len(enrolled),
         frame_count=frame_count,
+    )
+
+
+def identify_saved_swipe(
+    directory, features, *, extractor_id: str | None, minimum_frames: int, minimum_pass_fraction: float,
+) -> IdentificationResult:
+    """Search saved profiles using the selected extractor or a single available one."""
+    profiles = []
+    for user_id in list_profiles(directory):
+        try:
+            profiles.append(load_profile(directory, user_id, extractor_id=extractor_id))
+        except ExtractorMismatchError:
+            continue
+    return identify_swipe(
+        profiles, features, minimum_frames=minimum_frames, minimum_pass_fraction=minimum_pass_fraction,
     )

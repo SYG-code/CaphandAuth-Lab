@@ -3,14 +3,14 @@
 from __future__ import annotations
 
 import argparse
-from dataclasses import asdict, replace
+from dataclasses import asdict
 import json
 import sys
-from pathlib import Path
 
 import numpy as np
 
-from .svm_profiles import ExtractorMismatchError, delete_profile, fit_profile, list_profiles, load_profile, save_profile
+from .feature_csv import read_features
+from .svm_profiles import delete_profile, fit_profile, list_profiles, load_profile, save_profile
 
 
 def _gamma(value: str) -> str | float:
@@ -23,16 +23,6 @@ def _gamma(value: str) -> str | float:
     if not np.isfinite(number) or number <= 0:
         raise argparse.ArgumentTypeError("gamma must be positive and finite")
     return number
-
-
-def _read_features(path: str, delimiter: str) -> np.ndarray:
-    try:
-        data = np.loadtxt(path, delimiter=delimiter, ndmin=2, encoding="utf-8-sig")
-    except (OSError, ValueError) as error:
-        raise ValueError(f"cannot read numeric feature CSV {path}: {error}") from error
-    if data.ndim != 2 or data.size == 0:
-        raise ValueError(f"feature CSV {path} has no rows")
-    return data
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -110,7 +100,7 @@ def main(argv: list[str] | None = None) -> int:
     exit_code = 0
     try:
         if args.command == "enroll":
-            features = _read_features(args.features, args.delimiter)
+            features = read_features(args.features, args.delimiter)
             profile = fit_profile(
                 args.user, args.extractor_id, features,
                 kernel=args.kernel, nu=args.nu, gamma=args.gamma,
@@ -120,7 +110,7 @@ def main(argv: list[str] | None = None) -> int:
             result = {"user_id": profile.user_id, "feature_count": profile.feature_count, "enrollment_rows": len(features), "profile": str(path)}
         elif args.command == "verify":
             profile = load_profile(args.profiles, args.user, extractor_id=args.extractor_id)
-            features = _read_features(args.features, args.delimiter)
+            features = read_features(args.features, args.delimiter)
             scores = profile.scores(features)
             result = {
                 "user_id": profile.user_id,
@@ -131,24 +121,23 @@ def main(argv: list[str] | None = None) -> int:
                 ],
             }
         elif args.command == "calibrate":
-            from .calibration import calibrate_threshold
+            from .calibration import check_validation_files, preview_profile_calibration, save_profile_calibration
 
-            if Path(args.genuine).resolve() == Path(args.impostor).resolve():
-                raise ValueError("genuine and impostor validation files must differ")
+            check_validation_files(args.genuine, args.impostor)
             profile = load_profile(args.profiles, args.user, extractor_id=args.extractor_id)
-            genuine = _read_features(args.genuine, args.delimiter)
-            impostor = _read_features(args.impostor, args.delimiter)
-            calibration = calibrate_threshold(
-                profile.scores(genuine), profile.scores(impostor),
+            genuine = read_features(args.genuine, args.delimiter)
+            impostor = read_features(args.impostor, args.delimiter)
+            preview = preview_profile_calibration(
+                profile, genuine, impostor,
                 max_observed_far=args.max_observed_far,
             )
-            save_profile(args.profiles, replace(profile, threshold=calibration.threshold), replace=True)
-            result = {"user_id": profile.user_id, **asdict(calibration)}
+            save_profile_calibration(args.profiles, preview)
+            result = {"user_id": profile.user_id, **asdict(preview.result)}
         elif args.command == "verify-swipe":
             from .swipe_verification import decide_swipe
 
             profile = load_profile(args.profiles, args.user, extractor_id=args.extractor_id)
-            scores = profile.scores(_read_features(args.features, args.delimiter))
+            scores = profile.scores(read_features(args.features, args.delimiter))
             decision = decide_swipe(
                 scores, threshold=profile.threshold,
                 minimum_frames=args.min_frames,
@@ -157,17 +146,11 @@ def main(argv: list[str] | None = None) -> int:
             result = {"user_id": profile.user_id, "threshold": profile.threshold, **asdict(decision)}
             exit_code = 0 if decision.accepted else 1
         elif args.command == "identify":
-            from .identification import identify_swipe
+            from .identification import identify_saved_swipe
 
-            features = _read_features(args.features, args.delimiter)
-            profiles = []
-            for user_id in list_profiles(args.profiles):
-                try:
-                    profiles.append(load_profile(args.profiles, user_id, extractor_id=args.extractor_id))
-                except ExtractorMismatchError:
-                    continue
-            identification = identify_swipe(
-                profiles, features, minimum_frames=args.min_frames,
+            features = read_features(args.features, args.delimiter)
+            identification = identify_saved_swipe(
+                args.profiles, features, extractor_id=args.extractor_id, minimum_frames=args.min_frames,
                 minimum_pass_fraction=args.min_pass_fraction,
             )
             result = asdict(identification)

@@ -4,6 +4,8 @@ __pycache__/
 .pytest_cache/
 .venv/
 venv/
+/build/
+/dist/
 
 # Local configuration and editor files
 .env

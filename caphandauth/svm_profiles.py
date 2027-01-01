@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, fields
 from pathlib import Path
 import json
 import math
@@ -17,12 +17,16 @@ import numpy as np
 _USER_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,63}\Z")
 _KERNELS = {"linear", "poly", "rbf"}
 _ARCHIVE_KEYS = {"metadata.npy", "support_vectors.npy", "dual_coef.npy"}
-_MAX_ARCHIVE_BYTES = 64 * 1024 * 1024
+MAX_PROFILE_ARCHIVE_BYTES = 64 * 1024 * 1024
 _MAX_UNPACKED_BYTES = 128 * 1024 * 1024
 
 
 class ExtractorMismatchError(ValueError):
     """The saved profile was produced by a different feature extractor."""
+
+
+class ProfileChangedError(ValueError):
+    """The saved profile differs from the version used to prepare an update."""
 
 
 def _validate_user_id(user_id: str) -> str:
@@ -153,11 +157,35 @@ def profile_from_estimator(user_id: str, extractor_id: str, estimator, *, thresh
 
 
 def _profile_path(directory, user_id: str) -> Path:
-    return Path(directory) / f"{_validate_user_id(user_id)}.npz"
+    return Path(directory) / profile_filename(user_id)
 
 
-def save_profile(directory, profile: SVMProfile, *, replace: bool = False) -> Path:
-    """Atomically save a profile; the archive contains only JSON and numeric arrays."""
+def profile_filename(user_id: str) -> str:
+    return f"{_validate_user_id(user_id)}.npz"
+
+
+def publish_new_file(temporary: Path, target: Path) -> None:
+    """Publish a prepared file on the same filesystem, with no replacement."""
+    if os.name == "nt":
+        temporary.rename(target)
+    else:
+        os.link(temporary, target)
+
+
+def _require_current_profile(directory, expected: SVMProfile) -> None:
+    try:
+        current = load_profile(directory, expected.user_id, extractor_id=None)
+    except FileNotFoundError as error:
+        raise ProfileChangedError("profile changed since the update was prepared") from error
+    for field in fields(expected):
+        if not np.array_equal(getattr(expected, field.name), getattr(current, field.name)):
+            raise ProfileChangedError("profile changed since the update was prepared")
+
+
+def save_profile(directory, profile: SVMProfile, *, replace: bool = False, expected: SVMProfile | None = None) -> Path:
+    """Save atomically, optionally checking the previously observed profile before replacing it."""
+    if expected is not None and (not replace or expected.user_id != profile.user_id):
+        raise ValueError("expected profile must refer to the profile being replaced")
     target = _profile_path(directory, profile.user_id)
     target.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     if target.exists() and not replace:
@@ -185,28 +213,66 @@ def save_profile(directory, profile: SVMProfile, *, replace: bool = False) -> Pa
             )
             output.flush()
             os.fsync(output.fileno())
-        os.replace(temporary_name, target)
+        if expected is not None:
+            _require_current_profile(directory, expected)
+        if replace:
+            os.replace(temporary_name, target)
+        else:
+            publish_new_file(Path(temporary_name), target)
     finally:
         if os.path.exists(temporary_name):
             os.unlink(temporary_name)
     return target
 
 
-def load_profile(directory, user_id: str, *, extractor_id: str) -> SVMProfile:
-    """Load a numeric profile, rejecting mismatched extractors and unsafe archives."""
-    target = _profile_path(directory, user_id)
-    if target.stat().st_size > _MAX_ARCHIVE_BYTES:
+def load_profile(directory, user_id: str, *, extractor_id: str | None) -> SVMProfile:
+    """Load a numeric profile. Pass None to inspect its stored extractor identity."""
+    with _profile_path(directory, user_id).open("rb") as stream:
+        return read_profile_archive(stream, user_id, extractor_id=extractor_id)
+
+
+def _check_numeric_members(archive: zipfile.ZipFile) -> None:
+    members = archive.infolist()
+    if (
+        len(members) != len(_ARCHIVE_KEYS)
+        or {item.filename for item in members} != _ARCHIVE_KEYS
+        or sum(item.file_size for item in members) > _MAX_UNPACKED_BYTES
+    ):
+        raise ValueError("profile archive has unexpected contents or size")
+    for info in members:
+        with archive.open(info) as member:
+            version = np.lib.format.read_magic(member)
+            if version == (1, 0):
+                shape, _, dtype = np.lib.format.read_array_header_1_0(member)
+            elif version == (2, 0):
+                shape, _, dtype = np.lib.format.read_array_header_2_0(member)
+            else:
+                raise ValueError("unsupported profile array version")
+            dimensions = 2 if info.filename == "support_vectors.npy" else 1
+            if len(shape) != dimensions or any(size <= 0 for size in shape) or dtype.kind not in "biuf":
+                raise ValueError("invalid profile array layout")
+            length = math.prod(shape) * dtype.itemsize
+            if length != info.file_size - member.tell():
+                raise ValueError("profile array data does not match its declared size")
+            if info.filename == "metadata.npy" and (dtype != np.dtype(np.uint8) or length > 64 * 1024):
+                raise ValueError("invalid profile metadata array")
+
+
+def read_profile_archive(stream, user_id: str, *, extractor_id: str | None = None) -> SVMProfile:
+    """Validate and decode a numeric profile from an already open binary stream."""
+    _validate_user_id(user_id)
+    if stream.seek(0, os.SEEK_END) > MAX_PROFILE_ARCHIVE_BYTES:
         raise ValueError("profile archive is too large")
+    stream.seek(0)
     try:
-        with zipfile.ZipFile(target) as archive:
-            members = archive.infolist()
-            if len(members) != len(_ARCHIVE_KEYS) or {item.filename for item in members} != _ARCHIVE_KEYS or sum(item.file_size for item in members) > _MAX_UNPACKED_BYTES:
-                raise ValueError("profile archive has unexpected contents or size")
-        with np.load(target, allow_pickle=False) as archive:
+        with zipfile.ZipFile(stream) as archive:
+            _check_numeric_members(archive)
+        stream.seek(0)
+        with np.load(stream, allow_pickle=False) as archive:
             metadata = json.loads(bytes(archive["metadata"]).decode("utf-8"))
             if not isinstance(metadata, dict) or metadata.get("schema_version") != 1 or metadata.get("user_id") != user_id:
                 raise ValueError("profile schema or user ID mismatch")
-            if metadata.get("extractor_id") != extractor_id:
+            if extractor_id is not None and metadata.get("extractor_id") != extractor_id:
                 raise ExtractorMismatchError("extractor ID mismatch; use the same feature extractor as enrollment")
             return SVMProfile(
                 user_id=user_id,
@@ -220,7 +286,10 @@ def load_profile(directory, user_id: str, *, extractor_id: str) -> SVMProfile:
                 support_vectors=np.array(archive["support_vectors"], dtype=np.float64, copy=True),
                 dual_coef=np.array(archive["dual_coef"], dtype=np.float64, copy=True),
             )
-    except (zipfile.BadZipFile, KeyError, TypeError, UnicodeDecodeError, json.JSONDecodeError) as error:
+    except (
+        zipfile.BadZipFile, KeyError, TypeError, UnicodeDecodeError, json.JSONDecodeError,
+        EOFError, OverflowError, NotImplementedError, RuntimeError,
+    ) as error:
         raise ValueError("invalid profile archive") from error
 
 
