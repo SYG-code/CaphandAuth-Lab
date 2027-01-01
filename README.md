@@ -120,7 +120,7 @@ python -m compileall -q pipeline.py Utils
 
 ## 本地用户档案
 
-Windows 用户可双击独立的 `CaphandAuth.exe`。桌面窗口支持打开 CapImg 原始 CSV 或手掌图像目录、检查采集帧并导出 PNG，以及用已提取的特征 CSV 注册手掌、验证滑动、查找匹配档案或预览阈值校准。[Windows 使用与构建说明](docs/windows.md)
+Windows 用户可双击独立的 `CaphandAuth.exe`。桌面窗口支持打开 CapImg 原始 CSV 或手掌图像目录、检查采集帧并导出 PNG，以及用已提取的特征 CSV 注册手掌、验证滑动、查找匹配档案或预览阈值校准。换电脑时可将已注册档案和校准阈值通过一个备份文件迁移。[Windows 使用与构建说明](docs/windows.md)
 
 已有兼容的特征向量时，也可通过[注册档案命令](caphandauth/README.md)注册用户、保存模型、在重启后验证新特征并撤销档案。该入口处理特征向量，原始图像仍需先经过对应的检测、对齐与特征提取流程；当前缺失的 `feature_swin.pth` 不会由档案模块替代。
 

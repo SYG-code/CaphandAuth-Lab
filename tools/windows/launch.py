@@ -14,6 +14,7 @@ def check_installation():
     from caphandauth.capture_import import export_capture
     from caphandauth.desktop import DesktopApp
     from caphandauth.feature_csv import import_features
+    from caphandauth.profile_backup import read_profile_backup
     from caphandauth.svm_profiles import fit_profile, load_profile, save_profile
 
     if getattr(sys, "frozen", False):
@@ -88,6 +89,24 @@ def check_installation():
             saved = load_profile(folder / "profiles", "check", extractor_id=None)
             if saved.threshold != proposal.result.threshold or saved.threshold == model.threshold:
                 raise RuntimeError(f"Bundled calibration did not persist the proposed threshold. {app.status.get()}")
+
+            path = folder / "export.caphandbackup"
+            app.backup_panel._backup_to(path)
+            wait_for_desktop()
+            if not path.is_file():
+                raise RuntimeError(f"Bundled profile backup failed. {app.status.get()}")
+            restored_directory = folder / "restored-profiles"
+            app.profile_directory = restored_directory
+            app.refresh_profiles()
+            app.backup_panel._restore(read_profile_backup(path), restored_directory)
+            wait_for_desktop()
+            restored = load_profile(restored_directory, "check", extractor_id="internal")
+            if restored.threshold != saved.threshold or app.verify_user.get() != "check":
+                raise RuntimeError(f"Bundled profile restore did not preserve the calibrated profile. {app.status.get()}")
+            app._verify()
+            wait_for_desktop()
+            if "3 / 3" not in app.verify_result.get():
+                raise RuntimeError(f"Bundled verification did not use the restored profile. {app.status.get()}")
             root.update_idletasks()
         finally:
             root.destroy()
