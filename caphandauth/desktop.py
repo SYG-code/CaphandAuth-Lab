@@ -18,6 +18,8 @@ from .capture_page import CapturePage
 from .desktop_widgets import FeatureFile
 from .feature_csv import FeatureImportError, import_features
 from .identification import identify_saved_swipe
+from .profile_backup import ProfileBackupError
+from .profile_backup_panel import ProfileBackupPanel
 from .svm_profiles import ProfileChangedError, delete_profile, fit_profile, list_profiles, load_profile, save_profile
 from .swipe_verification import decide_swipe
 
@@ -30,7 +32,7 @@ def default_profile_directory() -> Path:
 
 
 def friendly_error(error: Exception) -> str:
-    if isinstance(error, (CaptureError, FeatureImportError)):
+    if isinstance(error, (CaptureError, FeatureImportError, ProfileBackupError)):
         return str(error)
     if isinstance(error, ProfileChangedError):
         return "档案在预览后发生了变化。请刷新档案列表并重新预览。"
@@ -228,6 +230,14 @@ class DesktopApp:
         self.manage_user = ttk.Combobox(page, state="readonly", width=32)
         self.manage_user.pack(anchor="w")
         ttk.Button(page, text="删除所选档案…", command=self._delete).pack(anchor="w", pady=10)
+        self.backup_panel = ProfileBackupPanel(
+            page, self._run, self._show_status, lambda: self.profile_directory, self._refresh_after_restore,
+        )
+        self.backup_panel.pack(fill="x", pady=(4, 0))
+
+    def _refresh_after_restore(self):
+        self.verify_result.set("")
+        self.refresh_profiles()
 
     def _choose_folder(self):
         selection = filedialog.askdirectory(parent=self.root, title="切换到已有档案文件夹")
@@ -249,11 +259,12 @@ class DesktopApp:
             picker.configure(values=users)
             picker.set(selection if selection in users else (users[0] if users else ""))
         self.calibration_page.use_profiles(self.profile_directory, users)
+        self.backup_panel.refresh_available(users)
 
     def _show_status(self, text):
         self.status.set(text)
 
-    def _run(self, label, work: Callable, done: Callable):
+    def _run(self, label, work: Callable, done: Callable, *, on_error: Callable | None = None):
         if self.busy:
             return
         self.busy = True
@@ -269,13 +280,13 @@ class DesktopApp:
                 self.pending.put((False, error))
 
         Thread(target=task, daemon=True).start()
-        self.root.after(40, self._poll, done, suspended)
+        self.root.after(40, self._poll, done, suspended, on_error)
 
-    def _poll(self, done, suspended):
+    def _poll(self, done, suspended, on_error):
         try:
             succeeded, result = self.pending.get_nowait()
         except Empty:
-            self.root.after(40, self._poll, done, suspended)
+            self.root.after(40, self._poll, done, suspended, on_error)
             return
         self.busy = False
         for control in suspended:
@@ -283,6 +294,8 @@ class DesktopApp:
         if succeeded:
             done(result)
         else:
+            if on_error is not None:
+                on_error()
             self.status.set(friendly_error(result))
 
     def _enroll(self):
