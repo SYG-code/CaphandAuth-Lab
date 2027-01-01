@@ -12,11 +12,13 @@ from tkinter import filedialog, font, messagebox, ttk
 
 from Utils.Resources import PipelinePaths, check_resources
 
+from .calibration_page import CalibrationPage
 from .capture_import import CaptureError
 from .capture_page import CapturePage
+from .desktop_widgets import FeatureFile
 from .feature_csv import FeatureImportError, import_features
 from .identification import identify_saved_swipe
-from .svm_profiles import delete_profile, fit_profile, list_profiles, load_profile, save_profile
+from .svm_profiles import ProfileChangedError, delete_profile, fit_profile, list_profiles, load_profile, save_profile
 from .swipe_verification import decide_swipe
 
 
@@ -30,6 +32,8 @@ def default_profile_directory() -> Path:
 def friendly_error(error: Exception) -> str:
     if isinstance(error, (CaptureError, FeatureImportError)):
         return str(error)
+    if isinstance(error, ProfileChangedError):
+        return "档案在预览后发生了变化。请刷新档案列表并重新预览。"
     if isinstance(error, FileExistsError):
         return "这个档案名称已存在。请换一个名称，或在档案管理中处理旧档案。"
     if isinstance(error, FileNotFoundError):
@@ -44,29 +48,12 @@ def friendly_error(error: Exception) -> str:
         "feature dimension mismatch": "特征列数与档案不一致。请使用与注册时相同的提取器和预处理。",
         "no profiles for this extractor": "没有找到对应来源的档案。请先注册，或核对填写的特征来源。",
         "profiles must use the same feature extractor": "档案有多个特征来源。请填入本次特征文件对应的来源，再查找档案。",
+        "genuine and impostor validation files must differ": "本人和非本人样本请选择不同的特征文件。",
     }
     for prefix, message in translations.items():
         if detail.startswith(prefix):
             return message
     return "处理失败。请检查特征文件和档案是否完整。"
-
-
-class FeatureFile(ttk.Frame):
-    def __init__(self, parent):
-        super().__init__(parent)
-        self.path: Path | None = None
-        self.label = tk.StringVar(value="尚未选择文件")
-        ttk.Button(self, text="选择特征 CSV…", command=self._choose).pack(side="left")
-        ttk.Label(self, textvariable=self.label, wraplength=500).pack(side="left", padx=12)
-
-    def _choose(self):
-        selected = filedialog.askopenfilename(
-            parent=self, title="选择提取后的手掌特征 CSV", filetypes=[("CSV 文件", "*.csv")],
-        )
-        if selected:
-            self.path = Path(selected)
-            self.label.set(self.path.name)
-            self.event_generate("<<FeatureSelected>>")
 
 
 class DesktopApp:
@@ -99,6 +86,10 @@ class DesktopApp:
         self.capture_page.pack(fill="both", expand=True)
         self._build_enrollment(self._tab(tabs, "注册手掌"))
         self._build_verification(self._tab(tabs, "验证滑动"))
+        self.calibration_page = CalibrationPage(
+            self._tab(tabs, "校准档案"), self._run, self._show_status, lambda: self.verify_result.set(""),
+        )
+        self.calibration_page.pack(fill="both", expand=True)
         self._build_profiles(self._tab(tabs, "档案管理"))
         self._register_controls(tabs)
 
@@ -257,6 +248,7 @@ class DesktopApp:
             selection = picker.get()
             picker.configure(values=users)
             picker.set(selection if selection in users else (users[0] if users else ""))
+        self.calibration_page.use_profiles(self.profile_directory, users)
 
     def _show_status(self, text):
         self.status.set(text)
